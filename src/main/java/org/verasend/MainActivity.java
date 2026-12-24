@@ -8,7 +8,11 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.*;
 import org.json.JSONObject;
 import java.io.*;
@@ -22,6 +26,14 @@ public class MainActivity extends Activity {
     private final List<ApplicationInfo> apps = new ArrayList<>();
     private final List<String> names = new ArrayList<>();
     private boolean busy;
+    private volatile boolean cancelled;
+    private volatile HttpURLConnection active;
+    private ProgressBar bar;
+    private Button cancel;
+    private final List<ApplicationInfo> all = new ArrayList<>();
+    private final List<String> allNames = new ArrayList<>();
+    private ArrayAdapter<String> adapter;
+    private final Map<String, String> details = new HashMap<>();
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -41,17 +53,29 @@ public class MainActivity extends Activity {
         status = new TextView(this);
         status.setText("جارٍ فحص التطبيقات…");
         ListView list = new ListView(this);
-        root.addView(address); root.addView(pin); root.addView(pick); root.addView(status);
+        EditText search = field("بحث عن تطبيق", InputType.TYPE_CLASS_TEXT);
+        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setVisibility(View.GONE);
+        cancel = new Button(this);
+        cancel.setText("إلغاء الإرسال");
+        cancel.setVisibility(View.GONE);
+        cancel.setOnClickListener(v -> {
+            cancelled = true;
+            HttpURLConnection c = active;
+            if (c != null) new Thread(c::disconnect).start();
+        });
+        root.addView(address); root.addView(pin); root.addView(pick); root.addView(search);
+        root.addView(status); root.addView(bar); root.addView(cancel);
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
         list.setOnItemClickListener((p, v, pos, id) -> {
             ApplicationInfo a = apps.get(pos);
             File f = new File(a.sourceDir);
-            send(names.get(pos), a.packageName + ".apk", f.length(), () -> new FileInputStream(f));
+            confirm(names.get(pos), a, f.length(), a.packageName + ".apk", () -> new FileInputStream(f));
         });
         new Thread(() -> {
             PackageManager pm = getPackageManager();
-            List<ApplicationInfo> found = pm.getInstalledApplications(0);
+            List<ApplicationInfo> found = pm.getInstalledApplications(PackageManager.GET_META_DATA);
             found.sort(new ApplicationInfo.DisplayNameComparator(pm));
             List<ApplicationInfo> ok = new ArrayList<>();
             List<String> labels = new ArrayList<>();
@@ -60,10 +84,49 @@ public class MainActivity extends Activity {
                 if (!compatible(a)) continue;
                 ok.add(a);
                 labels.add(a.loadLabel(pm).toString());
+                String version = "?";
+                try { version = pm.getPackageInfo(a.packageName, 0).versionName; }
+                catch (PackageManager.NameNotFoundException ignored) {}
+                boolean google = a.metaData != null && a.metaData.containsKey("com.google.android.gms.version");
+                details.put(a.packageName, "الإصدار: " + version
+                        + "  •  الحجم: " + android.text.format.Formatter.formatFileSize(this, new File(a.sourceDir).length())
+                        + "\nأدنى API: " + a.minSdkVersion + "  •  " + (google ? "⚠️ خدمات Google" : "✅ مرشح للعمل")
+                        + "\n" + a.packageName);
             }
             runOnUiThread(() -> {
+                all.addAll(ok); allNames.addAll(labels);
                 apps.addAll(ok); names.addAll(labels);
-                list.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, names));
+                adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, names) {
+                    @Override public View getView(int pos, View v, ViewGroup parent) {
+                        TextView t = (TextView) super.getView(pos, v, parent);
+                        ApplicationInfo app = apps.get(pos);
+                        android.text.SpannableString text = new android.text.SpannableString(
+                                names.get(pos) + "\n" + details.get(app.packageName));
+                        text.setSpan(new android.text.style.RelativeSizeSpan(0.75f), names.get(pos).length(), text.length(), 0);
+                        t.setText(text);
+                        int px = (int) (56 * getResources().getDisplayMetrics().density);
+                        android.graphics.drawable.Drawable icon = app.loadIcon(pm);
+                        icon.setBounds(0, 0, px, px);
+                        t.setCompoundDrawablesRelative(icon, null, null, null);
+                        t.setCompoundDrawablePadding(32);
+                        t.setPadding(0, 20, 0, 20);
+                        return t;
+                    }
+                };
+                list.setAdapter(adapter);
+                search.addTextChangedListener(new TextWatcher() {
+                    public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+                    public void onTextChanged(CharSequence c, int a, int b, int d) {}
+                    public void afterTextChanged(Editable q) {
+                        String key = q.toString().toLowerCase(Locale.ROOT);
+                        apps.clear(); names.clear();
+                        for (int i = 0; i < all.size(); i++)
+                            if (allNames.get(i).toLowerCase(Locale.ROOT).contains(key)) {
+                                apps.add(all.get(i)); names.add(allNames.get(i));
+                            }
+                        adapter.notifyDataSetChanged();
+                    }
+                });
                 status.setText("تطبيقات قد تعمل على veraDroid: " + ok.size() + " — اضغط للإرسال");
             });
         }).start();
@@ -92,15 +155,54 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
-        if (res != RESULT_OK || data == null) return;
+        if (res != RESULT_OK || data == null || busy) return;
         Uri u = data.getData();
         try (Cursor c = getContentResolver().query(u, null, null, null, null)) {
             if (c == null || !c.moveToFirst()) return;
             String name = c.getString(c.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME));
             long size = c.getLong(c.getColumnIndexOrThrow(OpenableColumns.SIZE));
             if (!name.toLowerCase(Locale.ROOT).endsWith(".apk")) { status.setText("اختر ملفاً ينتهي بـ .apk"); return; }
-            send(name, name, size, () -> getContentResolver().openInputStream(u));
+            status.setText("جارٍ فحص الملف…");
+            new Thread(() -> {
+                File tmp = new File(getCacheDir(), "picked.apk");
+                ApplicationInfo a = null;
+                try (InputStream in = getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[65536];
+                    for (int n; (n = in.read(buf)) > 0;) o.write(buf, 0, n);
+                    android.content.pm.PackageInfo info = getPackageManager()
+                            .getPackageArchiveInfo(tmp.getPath(), PackageManager.GET_META_DATA);
+                    if (info != null) {
+                        a = info.applicationInfo;
+                        a.sourceDir = tmp.getPath();
+                    }
+                } catch (IOException e) { a = null; }
+                ApplicationInfo found = a;
+                runOnUiThread(() -> {
+                    if (found == null) status.setText("تعذرت قراءة الملف، فقد يكون تالفاً أو ليس APK");
+                    else confirm(name, found, tmp.length(), name, () -> new FileInputStream(tmp));
+                });
+            }).start();
         }
+    }
+
+    private void confirm(String label, ApplicationInfo a, long size, String fileName, Source src) {
+        if (busy) { status.setText("انتظر انتهاء الإرسال الحالي"); return; }
+        boolean fits = compatible(a);
+        boolean google = false;
+        try {
+            ApplicationInfo full = a.sourceDir.startsWith(getCacheDir().getPath()) ? a
+                    : getPackageManager().getApplicationInfo(a.packageName, PackageManager.GET_META_DATA);
+            google = full.metaData != null && full.metaData.containsKey("com.google.android.gms.version");
+        } catch (PackageManager.NameNotFoundException ignored) {}
+        String verdict = !fits ? (a.minSdkVersion > 25 ? "❌ غير متوافق: يتطلب Android أحدث من 7.1"
+                        : "❌ غير متوافق: لا يدعم ARM 32-bit أو أنه مقسم")
+                : google ? "⚠️ قد لا يعمل: يستخدم خدمات Google" : "✅ مرشح للعمل (غير مضمون)";
+        AlertDialog.Builder d = new AlertDialog.Builder(this).setTitle(label)
+                .setMessage(verdict + "\nالحجم: " + android.text.format.Formatter.formatFileSize(this, size))
+                .setNegativeButton("إلغاء", null);
+        if (fits) d.setPositiveButton("إرسال وتثبيت", (x, w) -> send(label, fileName, size, src));
+        d.show();
+        status.setText(verdict);
     }
 
     private interface Source { InputStream open() throws IOException; }
@@ -108,6 +210,10 @@ public class MainActivity extends Activity {
     private void send(String label, String fileName, long size, Source src) {
         if (busy) return;
         busy = true;
+        cancelled = false;
+        bar.setProgress(0);
+        bar.setVisibility(View.VISIBLE);
+        cancel.setVisibility(View.VISIBLE);
         String host = address.getText().toString().trim().replaceFirst("^https?://", "").replaceAll("/.*$", "");
         String code = pin.getText().toString().trim();
         getPreferences(0).edit().putString("address", host).apply();
@@ -131,7 +237,9 @@ public class MainActivity extends Activity {
                 byte[] head = ("--" + bound + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\""
                         + fileName.replaceAll("[\"\r\n]", "_") + "\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes("UTF-8");
                 byte[] tail = ("\r\n--" + bound + "--\r\n").getBytes("UTF-8");
+                if (cancelled) throw new IOException();
                 HttpURLConnection up = open(base + "/api/upload?to=books", cookie.toString());
+                active = up;
                 up.setRequestProperty("X-VD-Token", token);
                 up.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + bound);
                 up.setDoOutput(true);
@@ -139,7 +247,14 @@ public class MainActivity extends Activity {
                 try (InputStream in = src.open(); OutputStream o = up.getOutputStream()) {
                     o.write(head);
                     byte[] buf = new byte[65536];
-                    for (int n; (n = in.read(buf)) > 0;) o.write(buf, 0, n);
+                    long sent = 0;
+                    for (int n; (n = in.read(buf)) > 0;) {
+                        if (cancelled) throw new IOException();
+                        o.write(buf, 0, n);
+                        sent += n;
+                        int percent = (int) (sent * 100 / Math.max(1, size));
+                        runOnUiThread(() -> bar.setProgress(percent));
+                    }
                     o.write(tail);
                 }
                 JSONObject j = read(up);
@@ -151,8 +266,14 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 msg = "فشل: " + e.getMessage();
             }
-            String done = msg;
-            runOnUiThread(() -> { busy = false; status.setText(done); });
+            String done = cancelled ? "أُلغي الإرسال" : msg;
+            active = null;
+            runOnUiThread(() -> {
+                busy = false;
+                bar.setVisibility(View.GONE);
+                cancel.setVisibility(View.GONE);
+                status.setText(done);
+            });
         }).start();
     }
 
