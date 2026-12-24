@@ -25,6 +25,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private boolean dark;
     private int tab, generation;
+    private boolean everything;
     private File folder = Environment.getExternalStorageDirectory();
     private LinearLayout content, panel;
     private TextView status;
@@ -78,7 +79,8 @@ public class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); if (tab == 1) show(1); }
 
     @Override public void onBackPressed() {
-        if (tab == 1 && !folder.equals(Environment.getExternalStorageDirectory())) { folder = folder.getParentFile(); show(1); }
+        if (tab == 1 && everything) { everything = false; show(1); }
+        else if (tab == 1 && !folder.equals(Environment.getExternalStorageDirectory())) { folder = folder.getParentFile(); show(1); }
         else super.onBackPressed();
     }
 
@@ -120,15 +122,17 @@ public class MainActivity extends Activity {
             }));
             return;
         }
-        content.addView(text("جارٍ قراءة المجلد…", 16, ink()));
+        content.addView(text(everything ? "جارٍ البحث في كل الذاكرة…" : "جارٍ قراءة المجلد…", 16, ink()));
         int g = generation;
-        File dir = folder;
+        File dir = everything ? Environment.getExternalStorageDirectory() : folder;
+        boolean deep = everything;
         new Thread(() -> {
             List<Item> found = new ArrayList<>();
-            File[] children = dir.listFiles();
-            if (children != null) for (File f : children) {
+            List<File> children = new ArrayList<>();
+            collect(dir, deep, children);
+            for (File f : children) {
                 boolean apk = f.getName().toLowerCase(Locale.ROOT).endsWith(".apk");
-                if (f.isHidden() || !(f.isDirectory() || apk)) continue;
+                if (!(f.isDirectory() || apk)) continue;
                 PackageInfo p = apk && f.isFile() ? getPackageManager().getPackageArchiveInfo(f.getPath(), PackageManager.GET_META_DATA) : null;
                 Item i;
                 if (p != null) {
@@ -140,10 +144,21 @@ public class MainActivity extends Activity {
                     i.detail = i.dir ? "مجلد" : "ملف تالف أو غير مقروء";
                 }
                 i.fileName = f.getName();
+                if (deep) i.detail += "\n📂 " + f.getParent();
                 found.add(i);
             }
             runOnUiThread(() -> { if (g == generation) { content.removeAllViews(); listPage(found, false); } });
         }).start();
+    }
+
+    private void collect(File dir, boolean deep, List<File> out) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (f.isHidden() && !prefs.getBoolean("hidden", true)) continue;
+            if (deep && f.isDirectory()) collect(f, true, out);
+            else out.add(f);
+        }
     }
 
     private void settingsPage() {
@@ -158,6 +173,7 @@ public class MainActivity extends Activity {
         box.addView(button("اختبار الاتصال", v -> connect(null)));
         box.addView(text("العرض", 18, ink()));
         box.addView(option("الوضع الداكن", "dark", false));
+        box.addView(option("إظهار الملفات المخفية", "hidden", true));
         box.addView(option("إظهار تطبيقات النظام", "system", false));
         box.addView(option("إظهار غير المتوافقة", "bad", false));
         box.addView(option("ترتيب حسب الحجم", "bySize", false));
@@ -177,7 +193,7 @@ public class MainActivity extends Activity {
         EditText search = new EditText(this);
         search.setHint("🔍 بحث");
         search.setSingleLine();
-        TextView count = text(apps ? "" : folder.getPath(), 13, Color.GRAY);
+        TextView count = text(apps || everything ? "" : folder.getPath(), 13, Color.GRAY);
         Runnable filter = () -> {
             String q = search.getText().toString().toLowerCase(Locale.ROOT);
             rows.clear();
@@ -190,7 +206,7 @@ public class MainActivity extends Activity {
             if (prefs.getBoolean("bySize", false)) order = (x, y) -> Long.compare(y.size, x.size);
             Comparator<Item> then = order;
             rows.sort((x, y) -> x.dir != y.dir ? (x.dir ? -1 : 1) : then.compare(x, y));
-            if (apps) count.setText(rows.size() + " تطبيق");
+            if (apps || everything) count.setText(rows.size() + (apps ? " تطبيق" : " ملف APK"));
             adapter.notifyDataSetChanged();
         };
         search.addTextChangedListener(new TextWatcher() {
@@ -200,7 +216,9 @@ public class MainActivity extends Activity {
         });
         content.addView(search);
         content.addView(count);
-        if (!apps && !folder.equals(Environment.getExternalStorageDirectory()))
+        if (!apps)
+            content.addView(button(everything ? "📁 تصفح المجلدات" : "📦 عرض كل ملفات APK", v -> { everything = !everything; show(1); }));
+        if (!apps && !everything && !folder.equals(Environment.getExternalStorageDirectory()))
             content.addView(button("⬆️ المجلد السابق", v -> onBackPressed()));
         ListView list = new ListView(this);
         list.setDivider(null);
