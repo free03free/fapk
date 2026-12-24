@@ -1,0 +1,87 @@
+package org.verasend;
+
+import org.json.JSONObject;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+
+/** veraDroid admin page client. */
+class Kindle {
+    interface Progress { void at(int percent); }
+    volatile boolean cancelled;
+    private volatile HttpURLConnection active;
+    private final String base;
+    private String cookie = "";
+
+    Kindle(String address) {
+        base = "http://" + address.trim().replaceFirst("^https?://", "").replaceAll("/.*$", "");
+    }
+
+    void cancel() {
+        cancelled = true;
+        HttpURLConnection c = active;
+        if (c != null) new Thread(c::disconnect).start();
+    }
+
+    void login(String pin) throws Exception {
+        HttpURLConnection c = open("/login");
+        c.setDoOutput(true);
+        try (OutputStream o = c.getOutputStream()) { o.write(("pin=" + URLEncoder.encode(pin, "UTF-8")).getBytes("UTF-8")); }
+        JSONObject j = read(c);
+        if (!j.optBoolean("ok")) throw new IOException(j.optString("msg", "رمز PIN غير صحيح"));
+        for (Map.Entry<String, List<String>> h : c.getHeaderFields().entrySet())
+            if ("set-cookie".equalsIgnoreCase(h.getKey()))
+                for (String s : h.getValue()) cookie += s.split(";")[0] + "; ";
+    }
+
+    void upload(File file, String name, Progress progress) throws Exception {
+        String token = read(open("/api/state")).optString("token");
+        String bound = "verasend" + System.nanoTime();
+        byte[] head = ("--" + bound + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\""
+                + name.replaceAll("[\"\r\n]", "_") + "\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes("UTF-8");
+        byte[] tail = ("\r\n--" + bound + "--\r\n").getBytes("UTF-8");
+        if (cancelled) throw new IOException();
+        HttpURLConnection c = open("/api/upload?to=books");
+        active = c;
+        c.setRequestProperty("X-VD-Token", token);
+        c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + bound);
+        c.setDoOutput(true);
+        long size = file.length();
+        c.setFixedLengthStreamingMode(head.length + size + tail.length);
+        try (InputStream in = new FileInputStream(file); OutputStream o = c.getOutputStream()) {
+            o.write(head);
+            byte[] buf = new byte[65536];
+            long sent = 0;
+            int last = -1;
+            for (int n; (n = in.read(buf)) > 0;) {
+                if (cancelled) throw new IOException();
+                o.write(buf, 0, n);
+                sent += n;
+                int p = (int) (sent * 100 / Math.max(1, size));
+                if (p != last) progress.at(last = p);
+            }
+            o.write(tail);
+        }
+        JSONObject j = read(c);
+        JSONObject r = j.optJSONArray("results") == null ? null : j.optJSONArray("results").optJSONObject(0);
+        if (!j.optBoolean("ok") || (r != null && (!r.optBoolean("ok", true) || "error".equals(r.optString("state")))))
+            throw new IOException(r != null ? r.optString("msg", "رفض الجهاز الملف") : j.optString("msg", "رفض الجهاز الملف"));
+    }
+
+    private HttpURLConnection open(String path) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
+        c.setConnectTimeout(10000);
+        c.setReadTimeout(180000);
+        c.setRequestProperty("Cookie", cookie);
+        return c;
+    }
+
+    private JSONObject read(HttpURLConnection c) throws Exception {
+        InputStream in = c.getResponseCode() < 400 ? c.getInputStream() : c.getErrorStream();
+        if (in == null) throw new IOException("HTTP " + c.getResponseCode());
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        for (int n; (n = in.read(buf)) > 0;) out.write(buf, 0, n);
+        return new JSONObject(out.toString("UTF-8"));
+    }
+}
