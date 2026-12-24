@@ -46,9 +46,9 @@ public class MainActivity extends Activity {
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root.setBackgroundColor(dark ? 0xFF111418 : 0xFFF1F4F5);
         root.setFitsSystemWindows(true);
-        TextView title = text("VeraSend\nإرسال التطبيقات إلى veraDroid", 20, Color.WHITE);
+        TextView title = text("VeraSend", 17, Color.WHITE);
         title.setBackgroundColor(ACCENT);
-        title.setPadding(dp(20), dp(14), dp(20), dp(14));
+        title.setPadding(dp(16), dp(8), dp(16), dp(8));
         root.addView(title);
         content = column();
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -167,6 +167,7 @@ public class MainActivity extends Activity {
         box.setPadding(dp(16), dp(8), dp(16), dp(16));
         scroll.addView(box);
         content.addView(scroll);
+        box.addView(option("▶️ خدمة الإرسال (تشغيل/إيقاف)", "service", true));
         box.addView(text("الاتصال", 18, ink()));
         box.addView(input("العنوان، مثل 192.168.1.5:8080", "address", InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_CLASS_TEXT));
         box.addView(input("رمز PIN", "pin", InputType.TYPE_CLASS_NUMBER));
@@ -271,6 +272,7 @@ public class MainActivity extends Activity {
 
     /** item == null: connection test only. */
     private void connect(Item item) {
+        if (!prefs.getBoolean("service", true)) { toast("خدمة الإرسال متوقفة، شغّلها من الإعدادات"); return; }
         if (sending != null) { toast("انتظر انتهاء العملية الحالية"); return; }
         String address = prefs.getString("address", ""), pin = prefs.getString("pin", "");
         if (address.isEmpty() || pin.isEmpty()) { toast("أدخل العنوان ورمز PIN أولاً"); show(2); return; }
@@ -330,6 +332,7 @@ public class MainActivity extends Activity {
         s.setChecked(prefs.getBoolean(key, fallback));
         s.setOnCheckedChangeListener((v, on) -> {
             prefs.edit().putBoolean(key, on).apply();
+            if (key.equals("service") && !on && sending != null) sending.cancel();
             if (key.equals("dark") && sending == null) recreate();
         });
         return s;
