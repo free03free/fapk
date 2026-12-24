@@ -34,14 +34,14 @@ class Kindle {
                 for (String s : h.getValue()) cookie += s.split(";")[0] + "; ";
     }
 
-    void upload(File file, String name, Progress progress) throws Exception {
+    void upload(File file, String name, String to, Progress progress) throws Exception {
         String token = read(open("/api/state")).optString("token");
         String bound = "verasend" + System.nanoTime();
         byte[] head = ("--" + bound + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\""
                 + name.replaceAll("[\"\r\n]", "_") + "\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes("UTF-8");
         byte[] tail = ("\r\n--" + bound + "--\r\n").getBytes("UTF-8");
         if (cancelled) throw new IOException();
-        HttpURLConnection c = open("/api/upload?to=books");
+        HttpURLConnection c = open("/api/upload?to=" + to);
         active = c;
         c.setRequestProperty("X-VD-Token", token);
         c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + bound);

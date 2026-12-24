@@ -19,13 +19,14 @@ import java.util.zip.*;
 public class MainActivity extends Activity {
     private static final int ACCENT = 0xFF0F766E;
     private static class Item {
-        File file; String name, detail, fileName, badge = ""; Drawable icon; long size; boolean dir, ok, system;
+        File file; String name, detail, fileName, badge = "", to = "books"; Drawable icon; long size; boolean dir, ok, system;
     }
 
     private SharedPreferences prefs;
     private boolean dark;
     private int tab, generation;
-    private boolean everything;
+    private int everything; // 0 folders, 1 all APKs, 2 all books
+    private static final String BOOKS = ".*\\.(epub|pdf|mobi|azw|azw3|kfx|txt|fb2|djvu|cbz|cbr)";
     private File folder = Environment.getExternalStorageDirectory();
     private LinearLayout content, panel;
     private TextView status;
@@ -79,7 +80,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); if (tab == 1) show(1); }
 
     @Override public void onBackPressed() {
-        if (tab == 1 && everything) { everything = false; show(1); }
+        if (tab == 1 && everything != 0) { everything = 0; show(1); }
         else if (tab == 1 && !folder.equals(Environment.getExternalStorageDirectory())) { folder = folder.getParentFile(); show(1); }
         else super.onBackPressed();
     }
@@ -122,17 +123,19 @@ public class MainActivity extends Activity {
             }));
             return;
         }
-        content.addView(text(everything ? "جارٍ البحث في كل الذاكرة…" : "جارٍ قراءة المجلد…", 16, ink()));
+        content.addView(text(everything != 0 ? "جارٍ البحث في كل الذاكرة…" : "جارٍ قراءة المجلد…", 16, ink()));
         int g = generation;
-        File dir = everything ? Environment.getExternalStorageDirectory() : folder;
-        boolean deep = everything;
+        File dir = everything != 0 ? Environment.getExternalStorageDirectory() : folder;
+        int mode = everything;
+        boolean deep = mode != 0;
         new Thread(() -> {
             List<Item> found = new ArrayList<>();
             List<File> children = new ArrayList<>();
             collect(dir, deep, children);
             for (File f : children) {
                 boolean apk = f.getName().toLowerCase(Locale.ROOT).endsWith(".apk");
-                if (!(f.isDirectory() || apk)) continue;
+                String lower = f.getName().toLowerCase(Locale.ROOT);
+                if (mode == 1 && !apk || mode == 2 && !lower.matches(BOOKS)) continue;
                 PackageInfo p = apk && f.isFile() ? getPackageManager().getPackageArchiveInfo(f.getPath(), PackageManager.GET_META_DATA) : null;
                 Item i;
                 if (p != null) {
@@ -141,7 +144,10 @@ public class MainActivity extends Activity {
                 } else {
                     i = new Item();
                     i.file = f; i.name = f.getName(); i.dir = f.isDirectory();
-                    i.detail = i.dir ? "مجلد" : "ملف تالف أو غير مقروء";
+                    i.size = f.length();
+                    i.ok = !apk;
+                    i.detail = i.dir ? "مجلد" : apk ? "ملف APK تالف أو غير مقروء"
+                            : (lower.matches(BOOKS) ? "📚 كتاب" : "📄 ملف") + "  •  " + android.text.format.Formatter.formatFileSize(this, i.size);
                 }
                 i.fileName = f.getName();
                 if (deep) i.detail += "\n📂 " + f.getParent();
@@ -194,7 +200,7 @@ public class MainActivity extends Activity {
         EditText search = new EditText(this);
         search.setHint("🔍 بحث");
         search.setSingleLine();
-        TextView count = text(apps || everything ? "" : folder.getPath(), 13, Color.GRAY);
+        TextView count = text(apps || everything != 0 ? "" : folder.getPath(), 13, Color.GRAY);
         Runnable filter = () -> {
             String q = search.getText().toString().toLowerCase(Locale.ROOT);
             rows.clear();
@@ -207,7 +213,7 @@ public class MainActivity extends Activity {
             if (prefs.getBoolean("bySize", false)) order = (x, y) -> Long.compare(y.size, x.size);
             Comparator<Item> then = order;
             rows.sort((x, y) -> x.dir != y.dir ? (x.dir ? -1 : 1) : then.compare(x, y));
-            if (apps || everything) count.setText(rows.size() + (apps ? " تطبيق" : " ملف APK"));
+            if (apps || everything != 0) count.setText(rows.size() + (apps ? " تطبيق" : " ملف"));
             adapter.notifyDataSetChanged();
         };
         search.addTextChangedListener(new TextWatcher() {
@@ -217,9 +223,18 @@ public class MainActivity extends Activity {
         });
         content.addView(search);
         content.addView(count);
-        if (!apps)
-            content.addView(button(everything ? "📁 تصفح المجلدات" : "📦 عرض كل ملفات APK", v -> { everything = !everything; show(1); }));
-        if (!apps && !everything && !folder.equals(Environment.getExternalStorageDirectory()))
+        if (!apps) {
+            LinearLayout modes = new LinearLayout(this);
+            String[] labels = {"📁 المجلدات", "📦 كل APK", "📚 كل الكتب"};
+            for (int m = 0; m < 3; m++) {
+                int mode = m;
+                Button t = button(labels[m], v -> { everything = mode; show(1); });
+                t.setEnabled(everything != m);
+                modes.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            }
+            content.addView(modes);
+        }
+        if (!apps && everything == 0 && !folder.equals(Environment.getExternalStorageDirectory()))
             content.addView(button("⬆️ المجلد السابق", v -> onBackPressed()));
         ListView list = new ListView(this);
         list.setDivider(null);
@@ -263,6 +278,14 @@ public class MainActivity extends Activity {
     }
 
     private void details(Item i) {
+        if (!i.fileName.toLowerCase(Locale.ROOT).endsWith(".apk")) {
+            new AlertDialog.Builder(this).setTitle(i.name)
+                    .setMessage(i.detail + "\n\nأين تريد حفظه؟ (مكتبة Kindle لا تقرأ كل الصيغ)")
+                    .setPositiveButton("Books في Android", (x, w) -> { i.to = "books"; connect(i); })
+                    .setNegativeButton("مكتبة Kindle", (x, w) -> { i.to = "kindle"; connect(i); })
+                    .setNeutralButton("إلغاء", null).show();
+            return;
+        }
         if (!prefs.getBoolean("confirm", true) && i.ok) { connect(i); return; }
         AlertDialog.Builder d = new AlertDialog.Builder(this).setTitle(i.name).setIcon(i.icon)
                 .setMessage(i.badge + "\n" + i.detail).setNegativeButton("إلغاء", null);
@@ -286,8 +309,8 @@ public class MainActivity extends Activity {
             String result;
             try {
                 k.login(pin);
-                if (item != null) k.upload(item.file, item.fileName, p -> runOnUiThread(() -> bar.setProgress(p)));
-                result = item == null ? "✅ الاتصال ناجح" : "✅ وصل " + item.name + "، تابع التثبيت على الجهاز";
+                if (item != null) k.upload(item.file, item.fileName, item.to, p -> runOnUiThread(() -> bar.setProgress(p)));
+                result = item == null ? "✅ الاتصال ناجح" : "✅ وصل " + item.name + (item.fileName.toLowerCase(Locale.ROOT).endsWith(".apk") ? "، تابع التثبيت على الجهاز" : " إلى الجهاز");
             } catch (Exception e) {
                 result = k.cancelled ? "أُلغي الإرسال" : "❌ فشل: " + e.getMessage();
             }
