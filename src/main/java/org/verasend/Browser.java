@@ -36,6 +36,7 @@ class Browser {
     private final Set<File> selected = new LinkedHashSet<>();
     private final List<File> clipboard = new ArrayList<>(), loaded = new ArrayList<>(), rows = new ArrayList<>();
     private final Map<String, Bitmap> thumbs = new ConcurrentHashMap<>();
+    private final Map<String, String> verdicts = new ConcurrentHashMap<>();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private BaseAdapter adapter;
     private TextView count;
@@ -221,15 +222,18 @@ class Browser {
             row.addView(image, new LinearLayout.LayoutParams(a.dp(44), a.dp(44)));
         } else {
             row.addView(badge(f), new LinearLayout.LayoutParams(a.dp(44), a.dp(44)));
-            if (f.isFile() && (n.matches(IMAGES) || n.endsWith(".apk"))) worker.execute(() -> {
+            if (f.isFile() && n.matches(IMAGES)) worker.execute(() -> {
                 if (thumbs.containsKey(f.getPath())) return;
-                Bitmap b = n.endsWith(".apk") ? appIcon(f, a.dp(44)) : decode(f, a.dp(44));
-                if (b == null) return;
-                thumbs.put(f.getPath(), b);
+                Bitmap image = decode(f, a.dp(44));
+                if (image == null) return;
+                thumbs.put(f.getPath(), image);
                 a.runOnUiThread(() -> adapter.notifyDataSetChanged());
             });
         }
-        row.addView(a.text(f.getName() + "\n" + details(f) + (mode == 0 ? "" : "\n" + f.getParent()), 14, a.ink()),
+        boolean apk = f.isFile() && n.endsWith(".apk");
+        String verdict = verdicts.get(f.getPath());
+        if (apk && verdict == null) worker.execute(() -> inspect(f));
+        row.addView(a.text(f.getName() + "\n" + details(f) + (apk ? "\n" + (verdict == null ? "⏳ جارٍ فحص التوافق…" : verdict) : "") + (mode == 0 ? "" : "\n" + f.getParent()), 14, a.ink()),
                 new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout outer = new LinearLayout(a);
         outer.setPadding(a.dp(10), a.dp(3), a.dp(10), a.dp(3));
@@ -244,17 +248,25 @@ class Browser {
         return v;
     }
 
-    /** The app's own icon, read from the APK file. */
-    private Bitmap appIcon(File f, int size) {
-        PackageManager pm = a.getPackageManager();
-        PackageInfo p = pm.getPackageArchiveInfo(f.getPath(), 0);
-        if (p == null) return null;
-        p.applicationInfo.sourceDir = p.applicationInfo.publicSourceDir = f.getPath();
-        android.graphics.drawable.Drawable icon = p.applicationInfo.loadIcon(pm);
-        Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-        icon.setBounds(0, 0, size, size);
-        icon.draw(new Canvas(b));
-        return b;
+    /** Reads the APK once: its own icon and whether it suits veraDroid. */
+    private void inspect(File f) {
+        if (verdicts.containsKey(f.getPath())) return;
+        String verdict = "❌ ملف تالف أو غير مقروء";
+        try {
+            PackageInfo p = a.getPackageManager().getPackageArchiveInfo(f.getPath(), PackageManager.GET_META_DATA);
+            if (p != null) {
+                p.applicationInfo.sourceDir = p.applicationInfo.publicSourceDir = f.getPath();
+                MainActivity.Item item = a.parse(p, f);
+                verdict = item.badge;
+                int size = a.dp(44);
+                Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                item.icon.setBounds(0, 0, size, size);
+                item.icon.draw(new Canvas(b));
+                thumbs.put(f.getPath(), b);
+            }
+        } catch (RuntimeException ignored) {}
+        verdicts.put(f.getPath(), verdict);
+        a.runOnUiThread(() -> adapter.notifyDataSetChanged());
     }
 
     private static Bitmap decode(File f, int size) {
