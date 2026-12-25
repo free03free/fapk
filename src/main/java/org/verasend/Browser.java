@@ -26,7 +26,11 @@ class Browser {
     private final MainActivity a;
     private final File home = Environment.getExternalStorageDirectory();
     private File dir = home;
-    private int mode, sort, generation; // mode: 0 folders, 1 all APKs, 2 all books
+    private int mode, generation; // 0 = folders, otherwise a CATS index
+    private static final String[] CATS = {"المجلدات", "التطبيقات", "الكتب", "الصور", "الصوت", "الفيديو", "المستندات", "المضغوطة"};
+    private static final String[] CAT_RULES = {"", ".*\\.(apk|apks|xapk)", BOOKS, IMAGES, ".*\\.(mp3|m4a|wav|ogg|flac|aac|opus|amr)",
+            ".*\\.(mp4|mkv|webm|avi|mov|3gp)", ".*\\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|odt|csv|rtf)", ".*\\.(zip|rar|7z|tar|gz|jar)"};
+    private static final String[] SORTS = {"الاسم", "الحجم", "تاريخ التعديل", "النوع"};
     private String query = "";
     private boolean selecting, cutting, working;
     private final Set<File> selected = new LinkedHashSet<>();
@@ -75,9 +79,23 @@ class Browser {
         }
         LinearLayout top = bar();
         for (File r : roots()) top.addView(a.button(r.equals(home) ? "📱 الهاتف" : "💾 " + r.getName(), v -> open(r)));
-        top.addView(a.button("📦 APK", v -> { mode = 1; show(); }));
-        top.addView(a.button("📚 الكتب", v -> { mode = 2; show(); }));
-        a.content.addView(scroll(top));
+                a.content.addView(scroll(top));
+        LinearLayout tools = bar();
+        tools.addView(a.button("🗂 تصفية: " + (mode == 0 ? "الكل" : CATS[mode]), v ->
+                new AlertDialog.Builder(a).setTitle("عرض حسب النوع").setItems(CATS, (x, w) -> {
+                    mode = w; selecting = false; selected.clear(); show();
+                }).show()), new LinearLayout.LayoutParams(0, -2, 1));
+        int sort = a.prefs.getInt("sort", 0);
+        boolean reverse = a.prefs.getBoolean("reverse", false);
+        tools.addView(a.button("⇅ " + SORTS[sort] + (reverse ? " (معكوس)" : ""), v -> {
+            String[] options = {SORTS[0], SORTS[1], SORTS[2], SORTS[3], "عكس الترتيب"};
+            new AlertDialog.Builder(a).setTitle("ترتيب حسب").setItems(options, (x, w) -> {
+                if (w == 4) a.prefs.edit().putBoolean("reverse", !reverse).apply();
+                else a.prefs.edit().putInt("sort", w).apply();
+                show();
+            }).show();
+        }), new LinearLayout.LayoutParams(0, -2, 1));
+        a.content.addView(tools);
         if (mode == 0) {
             LinearLayout crumbs = bar();
             List<File> path = new ArrayList<>();
@@ -159,7 +177,7 @@ class Browser {
             if (f.isHidden() && !hidden) continue;
             if (m == 0) out.add(f);
             else if (f.isDirectory()) collect(f, m, hidden, out);
-            else if (lower(f).matches(m == 1 ? ".*\\.apk" : BOOKS)) out.add(f);
+            else if (lower(f).matches(CAT_RULES[m])) out.add(f);
         }
     }
 
@@ -167,8 +185,12 @@ class Browser {
         rows.clear();
         for (File f : loaded) if (lower(f).contains(query.toLowerCase(Locale.ROOT))) rows.add(f);
         Comparator<File> by = (x, y) -> x.getName().compareToIgnoreCase(y.getName());
+        int sort = a.prefs.getInt("sort", 0);
         if (sort == 1) by = (x, y) -> Long.compare(y.length(), x.length());
         if (sort == 2) by = (x, y) -> Long.compare(y.lastModified(), x.lastModified());
+        if (sort == 3) by = Comparator.<File, String>comparing(f -> lower(f).substring(lower(f).lastIndexOf('.') + 1))
+                .thenComparing(Browser::lower);
+        if (a.prefs.getBoolean("reverse", false)) by = by.reversed();
         Comparator<File> then = by;
         rows.sort((x, y) -> x.isDirectory() != y.isDirectory() ? (x.isDirectory() ? -1 : 1) : then.compare(x, y));
         count.setText(rows.size() + " عنصر" + (selecting ? "  •  المحدد: " + selected.size() : ""));
@@ -324,7 +346,6 @@ class Browser {
                 clipboard.clear();
                 run(() -> { for (File f : files) paste(f, target, move); });
             });
-            add("⇅ " + new String[]{"الاسم", "الحجم", "التاريخ"}[sort], () -> { sort = (sort + 1) % 3; filter(); actions(); });
         }
     }
 

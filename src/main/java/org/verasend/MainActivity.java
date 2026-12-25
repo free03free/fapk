@@ -67,7 +67,7 @@ public class MainActivity extends Activity {
         LinearLayout nav = new LinearLayout(this);
         String[] names = {"التطبيقات", "الملفات", "الإعدادات"};
         int[] icons = {R.drawable.nav_apps, R.drawable.nav_files, R.drawable.nav_settings};
-        nav.setBackgroundColor(surface());
+        nav.setBackgroundColor(0xFFCDEFC8);
         nav.setElevation(dp(12));
         for (int i = 0; i < 3; i++) {
             int n = i;
@@ -98,7 +98,7 @@ public class MainActivity extends Activity {
         generation++;
         content.removeAllViews();
         for (int i = 0; i < tabs.size(); i++) {
-            int color = i == n ? accentText() : Color.GRAY;
+            int color = i == n ? 0xFF14532D : 0xFF5F7F66;
             tabs.get(i).setTextColor(color);
             tabs.get(i).setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(color));
         }
@@ -140,7 +140,6 @@ public class MainActivity extends Activity {
         g.addView(option("إظهار الملفات المخفية", "hidden", true));
         g.addView(option("إظهار تطبيقات النظام", "system", false));
         g.addView(option("إظهار غير المتوافقة", "bad", false));
-        g.addView(option("ترتيب التطبيقات حسب الحجم", "bySize", false));
         g = section(box, "الإرسال");
         g.addView(option("تأكيد قبل الإرسال", "confirm", true));
         g.addView(option("إبقاء الشاشة مضاءة", "awake", true));
@@ -195,7 +194,9 @@ public class MainActivity extends Activity {
                 if (i.name.toLowerCase(Locale.ROOT).contains(q)) rows.add(i);
             }
             Comparator<Item> order = (x, y) -> x.name.compareToIgnoreCase(y.name);
-            if (prefs.getBoolean("bySize", false)) order = (x, y) -> Long.compare(y.size, x.size);
+            int sort = prefs.getInt("appSort", 0);
+            if (sort == 1) order = (x, y) -> Long.compare(y.size, x.size);
+            if (sort == 2) order = (x, y) -> Long.compare(y.file.lastModified(), x.file.lastModified());
             Comparator<Item> then = order;
             rows.sort(then);
             count.setText(rows.size() + " تطبيق");
@@ -208,6 +209,12 @@ public class MainActivity extends Activity {
         });
         content.addView(search);
         content.addView(count);
+        String[] sorts = {"الاسم", "الحجم", "تاريخ التحديث"};
+        content.addView(button("⇅ ترتيب: " + sorts[prefs.getInt("appSort", 0)], v ->
+                new AlertDialog.Builder(this).setTitle("ترتيب حسب").setItems(sorts, (x, w) -> {
+                    prefs.edit().putInt("appSort", w).apply();
+                    show(0);
+                }).show()));
         ListView list = new ListView(this);
         list.setDivider(null);
         list.setAdapter(adapter);
