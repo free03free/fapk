@@ -109,12 +109,26 @@ class DeviceSettings {
         tools.addView(a.button("📋 إرسال نص إلى حافظة الجهاز", v -> ask("النص", InputType.TYPE_CLASS_TEXT,
                 text -> post("/api/sys/clipboard", json("text", text)))));
 
+        Extras extras = new Extras(a, remote);
+        LinearLayout more = a.section(box, "المظهر والبلوتوث والتخزين");
+        more.addView(a.button("🖼 الخلفية", v -> { remote.count = status; extras.wallpaper(); }));
+        more.addView(a.button("🔵 البلوتوث", v -> { remote.count = status; extras.bluetooth(); }));
+        more.addView(a.button("💾 مساحة التخزين", v -> { remote.count = status; extras.storage(); }));
+
+        LinearLayout care = a.section(box, "التحديث والتشخيص");
+        care.addView(a.button("⬆️ فحص التحديثات", v -> checkUpdate()));
+        care.addView(a.button("🩺 رفع سجل التشخيص", v -> confirm(
+                "تُرفع سجلات VeraDroid وحالة النظام إلى خادم VeraDroid على الإنترنت.", () -> uploadDiagnostics())));
+
         LinearLayout adv = a.section(box, "الاتصال المتقدم");
         adv.addView(a.button("تشغيل SSH", v -> post("/api/ssh/start", new JSONObject())));
         adv.addView(a.button("إيقاف SSH", v -> post("/api/ssh/stop", new JSONObject())));
         adv.addView(a.button("تشغيل ADB اللاسلكي (30 دقيقة)", v -> confirm("يفتح تحكماً كاملاً بالجهاز عبر الشبكة.",
                 () -> post("/api/adb/start", json("pin", a.prefs.getString("pin", ""), "min", 30)))));
         adv.addView(a.button("إيقاف ADB", v -> post("/api/adb/stop", new JSONObject())));
+
+        adv.addView(a.button("🔑 مفاتيح SSH", v -> keys("ssh")));
+        adv.addView(a.button("🔑 مفاتيح ADB", v -> keys("adb")));
 
         LinearLayout power = a.section(box, "الطاقة");
         power.addView(a.button("🔁 إعادة تشغيل Android", v -> confirm("سينقطع الاتصال، ثم أعد تشغيل صفحة الإدارة.",
@@ -226,6 +240,67 @@ class DeviceSettings {
                 pendingValue = body.optString("value");
                 box.postDelayed(() -> { if (open) load(); }, 2500);
             }
+        });
+    }
+
+    private void checkUpdate() {
+        remote.count = status;
+        a.toast("جارٍ الاستعلام…");
+        remote.request(k -> k.get("/api/sys/update"), j -> {
+            String latest = j.optString("latest"), current = j.optString("current");
+            String message = latest.isEmpty() ? j.optString("msg", "تعذر معرفة أحدث إصدار")
+                    : "الإصدار الحالي: " + current + "\nعلى الخادم: " + latest
+                    + (latest.equals(current) ? "\nالإصداران متطابقان." : "");
+            new AlertDialog.Builder(a).setTitle("التحديثات").setMessage(message).setPositiveButton("إغلاق", null).show();
+        });
+    }
+
+    private void uploadDiagnostics() {
+        remote.count = status;
+        remote.request(k -> k.post("/api/diag/upload", new JSONObject()), j -> {
+            if (j.optInt("_s") >= 400 || !j.optBoolean("ok", true)) { a.toast("❌ " + j.optString("msg", "فشل الرفع")); return; }
+            status.setText("جارٍ جمع السجل ورفعه، قد يستغرق دقيقتين…");
+            waitForDiagnostics(j.optLong("since", System.currentTimeMillis()), 0);
+        });
+    }
+
+    private void waitForDiagnostics(long since, int tries) {
+        if (!open) return;
+        if (tries > 90) { status.setText("انتهت المهلة، تحقق لاحقاً من صفحة الإدارة"); return; }
+        box.postDelayed(() -> {
+            if (!open) return;
+            remote.count = status;
+            remote.request(k -> k.get("/api/diag/result"), j -> {
+                if (j.optLong("time") >= since - 2000 && !j.isNull("r_ok"))
+                    status.setText("1".equals(j.optString("r_ok")) ? "✅ تم الرفع، الرقم: " + j.optString("r_id")
+                            : "❌ لم ينجح رفع السجل");
+                else waitForDiagnostics(since, tries + 1);
+            });
+        }, 2000);
+    }
+
+    /** Public keys allowed to sign in; adding one needs the PIN, as on the admin page. */
+    private void keys(String service) {
+        remote.count = status;
+        remote.request(k -> k.get("/api/" + service), j -> {
+            JSONArray found = j.optJSONArray("keys");
+            if (found == null) { a.toast(j.optString("msg", "تعذرت قراءة المفاتيح")); return; }
+            String[] rows = new String[found.length()];
+            String[] ids = new String[found.length()];
+            for (int i = 0; i < rows.length; i++) {
+                JSONObject key = found.optJSONObject(i);
+                rows[i] = key.optString("type") + " …" + key.optString("tail") + "\n" + key.optString("comment", "(بلا تعليق)");
+                ids[i] = key.optString("n");
+            }
+            new AlertDialog.Builder(a)
+                    .setTitle(rows.length == 0 ? "لا توجد مفاتيح" : "اضغط مفتاحاً لحذفه")
+                    .setItems(rows, (d, i) -> confirm("حذف هذا المفتاح؟\n" + rows[i],
+                            () -> post("/api/" + service + "/keydel", json("n", ids[i]))))
+                    .setPositiveButton("➕ إضافة", (d, w) -> ask("ألصق المفتاح العام (سطر واحد)", InputType.TYPE_CLASS_TEXT,
+                            text -> confirm("صاحب هذا المفتاح يستطيع التحكم الكامل بالجهاز.",
+                                    () -> post("/api/" + service + "/key",
+                                            json("key", text.trim(), "pin", a.prefs.getString("pin", ""))))))
+                    .setNegativeButton("إغلاق", null).show();
         });
     }
 

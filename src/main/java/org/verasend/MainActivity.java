@@ -93,6 +93,11 @@ public class MainActivity extends Activity {
         if (b == null) receive(getIntent());
     }
 
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == Panel.PICK && remote.panel != null) remote.panel.picked(result, data);
+    }
+
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); receive(intent); }
 
     /** Files arriving from another app's share menu. */
@@ -187,6 +192,7 @@ public class MainActivity extends Activity {
         g = section(box, "الاتصال");
         g.addView(input("العنوان، مثل 192.168.1.5:8080", "address", InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_CLASS_TEXT));
         g.addView(input("رمز PIN", "pin", InputType.TYPE_CLASS_NUMBER));
+        g.addView(button("🔎 البحث عن الجهاز تلقائياً", v -> findDevice()));
         g.addView(button("اختبار الاتصال", v -> connect(Collections.emptyList())));
         g = section(box, "العرض");
         g.addView(option("الوضع الداكن", "dark", false));
@@ -196,6 +202,30 @@ public class MainActivity extends Activity {
         g = section(box, "الإرسال");
         g.addView(option("تأكيد قبل الإرسال", "confirm", true));
         g.addView(option("إبقاء الشاشة مضاءة", "awake", true));
+    }
+
+    private boolean finding;
+
+    private void findDevice() {
+        if (finding) return;
+        finding = true;
+        toast("جارٍ البحث في الشبكة، قد يستغرق دقيقة…");
+        new Thread(() -> {
+            List<String> found;
+            try { found = Finder.search(8080); }
+            catch (Exception e) { found = new ArrayList<>(); }
+            List<String> result = found;
+            runOnUiThread(() -> {
+                finding = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (result.isEmpty()) { toast("لم يُعثر على الجهاز. تأكد من تشغيل صفحة الإدارة ومن شبكة Wi-Fi"); return; }
+                String[] choices = result.toArray(new String[0]);
+                new AlertDialog.Builder(this).setTitle("اختر جهازك").setItems(choices, (d, i) -> {
+                    prefs.edit().putString("address", choices[i]).apply();
+                    if (tab == 2) show(2);
+                }).setNegativeButton("إلغاء", null).show();
+            });
+        }).start();
     }
 
     LinearLayout section(LinearLayout box, String name) {

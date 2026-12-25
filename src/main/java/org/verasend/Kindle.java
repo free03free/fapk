@@ -34,6 +34,8 @@ class Kindle {
                 for (String s : h.getValue()) cookie += s.split(";")[0] + "; ";
     }
 
+    String cookies() { return cookie; }
+
     void fetchToken() throws Exception { token = read(open("/api/state")).optString("token"); }
 
     JSONObject get(String path) throws Exception { return read(open(path)); }

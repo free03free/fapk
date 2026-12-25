@@ -104,7 +104,10 @@ class DeviceFiles {
         String name = o.optString("name");
         List<String> labels = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
-        if (!o.optBoolean("dir")) { labels.add("⬇️ تنزيل إلى الهاتف"); actions.add(() -> download(name)); }
+        if (!o.optBoolean("dir")) {
+            labels.add("⬇️ تنزيل إلى الهاتف"); actions.add(() -> download(name));
+            labels.add("👁 عرض كنص"); actions.add(() -> preview(name));
+        }
         labels.add("📋 نسخ");
         actions.add(() -> hold(name, true));
         if (!readonly && !o.optBoolean("locked")) {
@@ -120,6 +123,17 @@ class DeviceFiles {
         }
         new AlertDialog.Builder(a).setTitle(name)
                 .setItems(labels.toArray(new String[0]), (d, i) -> actions.get(i).run()).show();
+    }
+
+    private void preview(String name) {
+        String url = "/api/fs/text?root=" + root + "&path=" + enc(full(name));
+        remote.request(k -> k.get(url), j -> {
+            TextView text = a.text(j.optBoolean("ok") ? j.optString("text") : j.optString("msg", "تعذر الفتح"), 12, a.ink());
+            text.setTextIsSelectable(true);
+            ScrollView scroll = new ScrollView(a);
+            scroll.addView(text);
+            new AlertDialog.Builder(a).setTitle(name).setView(scroll).setPositiveButton("إغلاق", null).show();
+        });
     }
 
     private void hold(String name, boolean copy) {
