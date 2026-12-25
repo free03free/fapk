@@ -2,5 +2,5 @@ plugins { id 'com.android.application' version '8.5.2' }
 android {
     namespace 'org.verasend'
     compileSdk 34
-    defaultConfig { applicationId 'org.verasend'; minSdk 24; targetSdk 34; versionCode 2; versionName '2.0' }
+    defaultConfig { applicationId 'org.verasend'; minSdk 24; targetSdk 34; versionCode 3; versionName '2.1' }
 }

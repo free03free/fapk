@@ -72,6 +72,7 @@ class Remote {
         Button ram = a.button("🧠 استهلاك الرام والمعالج", v -> { view = 3; show(); });
         ram.setAlpha(view == 3 ? 1f : 0.55f);
         a.content.addView(ram);
+        a.content.addView(a.button("📋 تقرير التشخيص", v -> Report.open(a)));
         if (view == 1) { files.show(a.content); return; }
         if (view == 3) { memory.show(a.content); return; }
         LinearLayout tools = new LinearLayout(a);
