@@ -67,7 +67,7 @@ public class MainActivity extends Activity {
         LinearLayout nav = new LinearLayout(this);
         String[] names = {"التطبيقات", "الملفات", "الإعدادات"};
         int[] icons = {R.drawable.nav_apps, R.drawable.nav_files, R.drawable.nav_settings};
-        nav.setBackgroundColor(0xFFCDEFC8);
+        nav.setBackgroundColor(ACCENT);
         nav.setElevation(dp(12));
         for (int i = 0; i < 3; i++) {
             int n = i;
@@ -98,7 +98,7 @@ public class MainActivity extends Activity {
         generation++;
         content.removeAllViews();
         for (int i = 0; i < tabs.size(); i++) {
-            int color = i == n ? 0xFF14532D : 0xFF5F7F66;
+            int color = i == n ? Color.WHITE : 0xFF9FD3CB;
             tabs.get(i).setTextColor(color);
             tabs.get(i).setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(color));
         }

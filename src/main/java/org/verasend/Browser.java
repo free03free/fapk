@@ -96,14 +96,14 @@ class Browser {
             }).show();
         }), new LinearLayout.LayoutParams(0, -2, 1));
         a.content.addView(tools);
-        if (mode == 0) {
+        if (mode == 0 && !roots().contains(dir)) {
             LinearLayout crumbs = bar();
             List<File> path = new ArrayList<>();
             for (File f = dir; f != null; f = f.getParentFile()) {
                 path.add(0, f);
                 if (roots().contains(f)) break;
             }
-            for (File f : path) crumbs.addView(a.button(roots().contains(f) ? "الرئيسية" : f.getName() + " ‹", v -> open(f)));
+            for (File f : path.subList(1, path.size())) crumbs.addView(a.button(f.getName() + " ‹", v -> open(f)));
             a.content.addView(scroll(crumbs));
         }
         EditText search = new EditText(a);
