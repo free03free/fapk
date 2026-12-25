@@ -98,6 +98,7 @@ public class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (tab == 2 && device.open) { if (!device.back()) show(2); }
+        else if (tab == 3 && remote.back()) return;
         else if (tab != 1 || !browser.back()) super.onBackPressed();
     }
 

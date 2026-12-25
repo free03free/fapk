@@ -59,6 +59,23 @@ class Kindle {
         return j.put("_s", c.getResponseCode());
     }
 
+    /** Streams to a temporary file first, so a broken transfer leaves nothing behind. */
+    void download(String path, File target) throws Exception {
+        HttpURLConnection c = open(path);
+        if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+        File part = new File(target.getPath() + ".part");
+        long total = 0;
+        try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(part)) {
+            byte[] buf = new byte[65536];
+            for (int n; (n = in.read(buf)) > 0; total += n) out.write(buf, 0, n);
+        }
+        long expected = c.getContentLengthLong();
+        if ((expected >= 0 && total != expected) || !part.renameTo(target)) {
+            part.delete();
+            throw new IOException("لم يكتمل التنزيل");
+        }
+    }
+
     byte[] bytes(String path) throws Exception {
         HttpURLConnection c = open(path);
         try (InputStream in = c.getInputStream()) {

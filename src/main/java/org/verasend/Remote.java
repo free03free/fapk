@@ -13,6 +13,8 @@ import java.util.concurrent.*;
 /** Apps installed on the veraDroid device, managed through its admin page API. */
 class Remote {
     private final MainActivity a;
+    private DeviceFiles files;
+    private int view; // 0 apps, 1 files
     private final List<JSONObject> all = new ArrayList<>(), rows = new ArrayList<>();
     private final Map<String, Bitmap> icons = new ConcurrentHashMap<>();
     private final Set<String> asked = new HashSet<>();
@@ -26,12 +28,14 @@ class Remote {
 
     Remote(MainActivity activity) { a = activity; }
 
+    boolean back() { return view == 1 && files.back(); }
+
     interface Call { JSONObject run(Kindle k) throws Exception; }
     interface Done { void got(JSONObject j); }
 
     void request(Call call, Done done) {
         String address = a.prefs.getString("address", ""), pin = a.prefs.getString("pin", "");
-        if (!a.prefs.getBoolean("service", true)) { count.setText("خدمة الإرسال متوقفة من الإعدادات"); return; }
+        if (!a.prefs.getBoolean("service", true)) { count.setText("خدمة الإرسال متوقفة من الإعدادات"); a.toast("خدمة الإرسال متوقفة"); return; }
         if (address.isEmpty() || pin.isEmpty()) { count.setText("أدخل العنوان ورمز PIN في الإعدادات"); return; }
         net.execute(() -> {
             try {
@@ -53,6 +57,17 @@ class Remote {
 
     void show() {
         a.content.removeAllViews();
+        if (files == null) files = new DeviceFiles(a, this);
+        LinearLayout sections = new LinearLayout(a);
+        String[] labels = {"📦 التطبيقات", "🗂 الملفات", "ℹ️ نظرة عامة"};
+        for (int i = 0; i < 3; i++) {
+            int n = i;
+            Button b = a.button(labels[i], v -> { if (n == 2) overview(); else { view = n; show(); } });
+            b.setAlpha(n == view || n == 2 ? 1f : 0.55f);
+            sections.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        a.content.addView(sections);
+        if (view == 1) { files.show(a.content); return; }
         LinearLayout tools = new LinearLayout(a);
         tools.addView(a.button("🔄 تحديث", v -> load()), new LinearLayout.LayoutParams(0, -2, 1));
         tools.addView(a.button(system ? "إخفاء تطبيقات النظام" : "إظهار تطبيقات النظام", v -> { system = !system; show(); }),
@@ -83,6 +98,19 @@ class Remote {
         list.setOnItemClickListener((p, v, i, id) -> menu(rows.get(i)));
         a.content.addView(list);
         load();
+    }
+
+    private void overview() {
+        request(k -> k.get("/api/overview"), j -> {
+            JSONObject h = j.optJSONObject("hostinfo");
+            if (h == null) h = new JSONObject();
+            new AlertDialog.Builder(a).setTitle("نظرة عامة")
+                    .setMessage("الطراز: " + h.optString("model", "—") + "\nبرنامج Kindle: " + h.optString("firmware", "—")
+                            + "\nVeraDroid: " + h.optString("vdversion", "—") + "\nAndroid: " + j.optString("android", "—")
+                            + "\nحالة Android: " + ("1".equals(h.optString("frozen")) ? "مجمّد" : "يعمل")
+                            + "\nSSH: " + (j.optBoolean("sshRunning") ? "يعمل" : "متوقف"))
+                    .setPositiveButton("إغلاق", null).show();
+        });
     }
 
     private void load() {
