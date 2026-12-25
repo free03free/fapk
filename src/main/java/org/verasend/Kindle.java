@@ -11,7 +11,7 @@ class Kindle {
     volatile boolean cancelled;
     private volatile HttpURLConnection active;
     private final String base;
-    private String cookie = "";
+    private String cookie = "", token = "";
 
     Kindle(String address) {
         base = "http://" + address.trim().replaceFirst("^https?://", "").replaceAll("/.*$", "");
@@ -32,6 +32,29 @@ class Kindle {
         for (Map.Entry<String, List<String>> h : c.getHeaderFields().entrySet())
             if ("set-cookie".equalsIgnoreCase(h.getKey()))
                 for (String s : h.getValue()) cookie += s.split(";")[0] + "; ";
+    }
+
+    void fetchToken() throws Exception { token = read(open("/api/state")).optString("token"); }
+
+    JSONObject get(String path) throws Exception { return read(open(path)); }
+
+    JSONObject post(String path, JSONObject body) throws Exception {
+        HttpURLConnection c = open(path);
+        c.setRequestProperty("X-VD-Token", token);
+        c.setRequestProperty("Content-Type", "application/json");
+        c.setDoOutput(true);
+        try (OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes("UTF-8")); }
+        return read(c);
+    }
+
+    byte[] bytes(String path) throws Exception {
+        HttpURLConnection c = open(path);
+        try (InputStream in = c.getInputStream()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            for (int n; (n = in.read(buf)) > 0;) out.write(buf, 0, n);
+            return out.toByteArray();
+        }
     }
 
     void upload(File file, String name, String to, Progress progress) throws Exception {

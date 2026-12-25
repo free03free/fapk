@@ -27,6 +27,8 @@ public class MainActivity extends Activity {
     int tab;
     private int generation;
     private Browser browser;
+    private Remote remote;
+    private DeviceSettings device;
     LinearLayout content;
     private LinearLayout panel;
     private TextView status;
@@ -42,6 +44,8 @@ public class MainActivity extends Activity {
         setTheme(dark ? android.R.style.Theme_DeviceDefault_NoActionBar : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
         super.onCreate(b);
         browser = new Browser(this);
+        remote = new Remote(this);
+        device = new DeviceSettings(this, remote);
         if (b != null) tab = b.getInt("tab");
         getWindow().setStatusBarColor(ACCENT);
         getWindow().setNavigationBarColor(Color.BLACK);
@@ -65,11 +69,11 @@ public class MainActivity extends Activity {
         panel.setVisibility(View.GONE);
         root.addView(panel);
         LinearLayout nav = new LinearLayout(this);
-        String[] names = {"التطبيقات", "الملفات", "الإعدادات"};
-        int[] icons = {R.drawable.nav_apps, R.drawable.nav_files, R.drawable.nav_settings};
+        String[] names = {"التطبيقات", "الملفات", "الإعدادات", "الجهاز"};
+        int[] icons = {R.drawable.nav_apps, R.drawable.nav_files, R.drawable.nav_settings, R.drawable.nav_device};
         nav.setBackgroundColor(ACCENT);
         nav.setElevation(dp(12));
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             int n = i;
             Button t = button(names[i], v -> show(n));
             t.setBackgroundColor(Color.TRANSPARENT);
@@ -90,11 +94,13 @@ public class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); if (tab == 1) show(1); }
 
     @Override public void onBackPressed() {
-        if (tab != 1 || !browser.back()) super.onBackPressed();
+        if (tab == 2 && device.open) show(2);
+        else if (tab != 1 || !browser.back()) super.onBackPressed();
     }
 
     private void show(int n) {
         tab = n;
+        device.open = false;
         generation++;
         content.removeAllViews();
         for (int i = 0; i < tabs.size(); i++) {
@@ -102,7 +108,7 @@ public class MainActivity extends Activity {
             tabs.get(i).setTextColor(color);
             tabs.get(i).setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(color));
         }
-        if (n == 0) appsPage(); else if (n == 1) browser.show(); else settingsPage();
+        if (n == 0) appsPage(); else if (n == 1) browser.show(); else if (n == 3) remote.show(); else settingsPage();
     }
 
     // ---------- pages ----------
@@ -129,6 +135,7 @@ public class MainActivity extends Activity {
         box.setPadding(dp(16), dp(8), dp(16), dp(16));
         scroll.addView(box);
         content.addView(scroll);
+        box.addView(button("🛠 إعدادات جهاز veraDroid", v -> device.show()));
         LinearLayout g = section(box, "الخدمة");
         g.addView(option("خدمة الإرسال", "service", true));
         g = section(box, "الاتصال");
@@ -145,7 +152,7 @@ public class MainActivity extends Activity {
         g.addView(option("إبقاء الشاشة مضاءة", "awake", true));
     }
 
-    private LinearLayout section(LinearLayout box, String name) {
+    LinearLayout section(LinearLayout box, String name) {
         TextView t = text(name, 13, accentText());
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         box.addView(t);
