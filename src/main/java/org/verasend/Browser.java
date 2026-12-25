@@ -193,7 +193,9 @@ class Browser {
         if (a.prefs.getBoolean("reverse", false)) by = by.reversed();
         Comparator<File> then = by;
         rows.sort((x, y) -> x.isDirectory() != y.isDirectory() ? (x.isDirectory() ? -1 : 1) : then.compare(x, y));
-        count.setText(rows.size() + " عنصر" + (selecting ? "  •  المحدد: " + selected.size() : ""));
+        int folders = 0;
+        for (File f : rows) if (f.isDirectory()) folders++;
+        count.setText("📁 المجلدات: " + folders + "  •  📄 الملفات: " + (rows.size() - folders) + (selecting ? "  •  المحدد: " + selected.size() : ""));
         adapter.notifyDataSetChanged();
     }
 
@@ -219,9 +221,9 @@ class Browser {
             row.addView(image, new LinearLayout.LayoutParams(a.dp(44), a.dp(44)));
         } else {
             row.addView(badge(f), new LinearLayout.LayoutParams(a.dp(44), a.dp(44)));
-            if (f.isFile() && n.matches(IMAGES)) worker.execute(() -> {
+            if (f.isFile() && (n.matches(IMAGES) || n.endsWith(".apk"))) worker.execute(() -> {
                 if (thumbs.containsKey(f.getPath())) return;
-                Bitmap b = decode(f, a.dp(44));
+                Bitmap b = n.endsWith(".apk") ? appIcon(f, a.dp(44)) : decode(f, a.dp(44));
                 if (b == null) return;
                 thumbs.put(f.getPath(), b);
                 a.runOnUiThread(() -> adapter.notifyDataSetChanged());
@@ -240,6 +242,19 @@ class Browser {
         if (f.isDirectory()) v.setImageResource(R.drawable.folder);
         else v.setImageDrawable(new FileIcon(f.getName()));
         return v;
+    }
+
+    /** The app's own icon, read from the APK file. */
+    private Bitmap appIcon(File f, int size) {
+        PackageManager pm = a.getPackageManager();
+        PackageInfo p = pm.getPackageArchiveInfo(f.getPath(), 0);
+        if (p == null) return null;
+        p.applicationInfo.sourceDir = p.applicationInfo.publicSourceDir = f.getPath();
+        android.graphics.drawable.Drawable icon = p.applicationInfo.loadIcon(pm);
+        Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        icon.setBounds(0, 0, size, size);
+        icon.draw(new Canvas(b));
+        return b;
     }
 
     private static Bitmap decode(File f, int size) {

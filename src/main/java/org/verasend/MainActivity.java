@@ -31,6 +31,7 @@ public class MainActivity extends Activity {
     private LinearLayout panel;
     private TextView status;
     private ProgressBar bar;
+    private TextView about;
     private Button cancel;
     private Kindle sending;
     private List<Item> installed;
@@ -47,13 +48,17 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(Color.BLACK);
         LinearLayout root = column();
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.setBackgroundColor(dark ? 0xFF111418 : 0xFFF1F4F5);
+        root.setBackgroundColor(dark ? 0xFF111418 : 0xFFD9E4E2);
         root.setFitsSystemWindows(true);
         TextView title = text("VeraSend", 18, Color.WHITE);
         title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         title.setBackgroundColor(ACCENT);
         title.setPadding(dp(16), dp(8), dp(16), dp(8));
         root.addView(title);
+        about = text("", 13, ink());
+        about.setBackgroundColor(dark ? 0xFF17332F : 0xFFBFD8D3);
+        about.setPadding(dp(16), dp(8), dp(16), dp(8));
+        root.addView(about);
         content = column();
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         panel = column();
@@ -102,6 +107,10 @@ public class MainActivity extends Activity {
             tabs.get(i).setTextColor(color);
             tabs.get(i).setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(color));
         }
+        about.setText(new String[]{
+                "📱 التطبيقات المثبتة على هاتفك — اضغط على تطبيق لإرساله إلى veraDroid",
+                "📁 ملفات الهاتف — اضغط للفتح، واضغط مطولاً للتحديد والإرسال",
+                "⚙️ الإعدادات — الاتصال بالجهاز وخيارات العرض والإرسال"}[n]);
         if (n == 0) appsPage(); else if (n == 1) browser.show(); else settingsPage();
     }
 
