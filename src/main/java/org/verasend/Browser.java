@@ -91,6 +91,7 @@ class Browser {
         EditText search = new EditText(a);
         search.setHint("🔍 بحث");
         search.setSingleLine();
+        a.style(search);
         search.setText(query);
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int x, int y, int z) {}
@@ -107,6 +108,7 @@ class Browser {
             public View getView(int i, View old, ViewGroup parent) { return row(rows.get(i)); }
         };
         ListView list = new ListView(a);
+        list.setDivider(null);
         list.setAdapter(adapter);
         list.setOnItemClickListener((p, v, i, id) -> {
             File f = rows.get(i);
@@ -186,7 +188,7 @@ class Browser {
         LinearLayout row = bar();
         row.setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6));
         row.setGravity(Gravity.CENTER_VERTICAL);
-        if (selected.contains(f)) row.setBackgroundColor(0x440F766E);
+        row.setBackground(a.round(selected.contains(f) ? 0x440F766E : a.surface(), 14));
         String n = lower(f);
         Bitmap thumb = thumbs.get(f.getPath());
         if (thumb != null) {
@@ -194,10 +196,7 @@ class Browser {
             image.setImageBitmap(thumb);
             row.addView(image, new LinearLayout.LayoutParams(a.dp(44), a.dp(44)));
         } else {
-            String icon = f.isDirectory() ? "📁" : n.endsWith(".apk") ? "🤖" : n.matches(IMAGES) ? "🖼️" : n.matches(BOOKS) ? "📚"
-                    : n.matches(ARCHIVES) ? "🗜️" : n.matches(".*\\.(mp3|m4a|wav|ogg|flac)") ? "🎵"
-                    : n.matches(".*\\.(mp4|mkv|webm|avi)") ? "🎬" : "📄";
-            row.addView(a.text(icon, 22, a.ink()), new LinearLayout.LayoutParams(a.dp(44), a.dp(48)));
+            row.addView(badge(f), new LinearLayout.LayoutParams(a.dp(44), a.dp(44)));
             if (f.isFile() && n.matches(IMAGES)) worker.execute(() -> {
                 if (thumbs.containsKey(f.getPath())) return;
                 Bitmap b = decode(f, a.dp(44));
@@ -208,7 +207,17 @@ class Browser {
         }
         row.addView(a.text(f.getName() + "\n" + details(f) + (mode == 0 ? "" : "\n" + f.getParent()), 14, a.ink()),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        return row;
+        LinearLayout outer = new LinearLayout(a);
+        outer.setPadding(a.dp(10), a.dp(3), a.dp(10), a.dp(3));
+        outer.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        return outer;
+    }
+
+    private View badge(File f) {
+        ImageView v = new ImageView(a);
+        if (f.isDirectory()) v.setImageResource(R.drawable.folder);
+        else v.setImageDrawable(new FileIcon(f.getName()));
+        return v;
     }
 
     private static Bitmap decode(File f, int size) {

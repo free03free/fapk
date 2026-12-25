@@ -44,11 +44,13 @@ public class MainActivity extends Activity {
         browser = new Browser(this);
         if (b != null) tab = b.getInt("tab");
         getWindow().setStatusBarColor(ACCENT);
+        getWindow().setNavigationBarColor(Color.BLACK);
         LinearLayout root = column();
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         root.setBackgroundColor(dark ? 0xFF111418 : 0xFFF1F4F5);
         root.setFitsSystemWindows(true);
-        TextView title = text("VeraSend", 17, Color.WHITE);
+        TextView title = text("VeraSend", 18, Color.WHITE);
+        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         title.setBackgroundColor(ACCENT);
         title.setPadding(dp(16), dp(8), dp(16), dp(8));
         root.addView(title);
@@ -63,13 +65,20 @@ public class MainActivity extends Activity {
         panel.setVisibility(View.GONE);
         root.addView(panel);
         LinearLayout nav = new LinearLayout(this);
-        String[] names = {"📱 التطبيقات", "📁 الملفات", "⚙️ الإعدادات"};
+        String[] names = {"التطبيقات", "الملفات", "الإعدادات"};
+        int[] icons = {R.drawable.nav_apps, R.drawable.nav_files, R.drawable.nav_settings};
+        nav.setBackgroundColor(surface());
+        nav.setElevation(dp(12));
         for (int i = 0; i < 3; i++) {
             int n = i;
             Button t = button(names[i], v -> show(n));
             t.setBackgroundColor(Color.TRANSPARENT);
+            t.setStateListAnimator(null);
+            t.setTextSize(12);
+            t.setCompoundDrawablesWithIntrinsicBounds(0, icons[i], 0, 0);
+            t.setPadding(0, dp(8), 0, dp(4));
             tabs.add(t);
-            nav.addView(t, new LinearLayout.LayoutParams(0, dp(56), 1));
+            nav.addView(t, new LinearLayout.LayoutParams(0, dp(64), 1));
         }
         root.addView(nav);
         setContentView(root);
@@ -88,7 +97,11 @@ public class MainActivity extends Activity {
         tab = n;
         generation++;
         content.removeAllViews();
-        for (int i = 0; i < tabs.size(); i++) tabs.get(i).setTextColor(i == n ? (dark ? 0xFF5EEAD4 : ACCENT) : Color.GRAY);
+        for (int i = 0; i < tabs.size(); i++) {
+            int color = i == n ? accentText() : Color.GRAY;
+            tabs.get(i).setTextColor(color);
+            tabs.get(i).setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(color));
+        }
         if (n == 0) appsPage(); else if (n == 1) browser.show(); else settingsPage();
     }
 
@@ -116,20 +129,48 @@ public class MainActivity extends Activity {
         box.setPadding(dp(16), dp(8), dp(16), dp(16));
         scroll.addView(box);
         content.addView(scroll);
-        box.addView(option("▶️ خدمة الإرسال (تشغيل/إيقاف)", "service", true));
-        box.addView(text("الاتصال", 18, ink()));
-        box.addView(input("العنوان، مثل 192.168.1.5:8080", "address", InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_CLASS_TEXT));
-        box.addView(input("رمز PIN", "pin", InputType.TYPE_CLASS_NUMBER));
-        box.addView(button("اختبار الاتصال", v -> connect(Collections.emptyList())));
-        box.addView(text("العرض", 18, ink()));
-        box.addView(option("الوضع الداكن", "dark", false));
-        box.addView(option("إظهار الملفات المخفية", "hidden", true));
-        box.addView(option("إظهار تطبيقات النظام", "system", false));
-        box.addView(option("إظهار غير المتوافقة", "bad", false));
-        box.addView(option("ترتيب حسب الحجم", "bySize", false));
-        box.addView(text("الإرسال", 18, ink()));
-        box.addView(option("تأكيد قبل الإرسال", "confirm", true));
-        box.addView(option("إبقاء الشاشة مضاءة أثناء الإرسال", "awake", true));
+        LinearLayout g = section(box, "الخدمة");
+        g.addView(option("خدمة الإرسال", "service", true));
+        g = section(box, "الاتصال");
+        g.addView(input("العنوان، مثل 192.168.1.5:8080", "address", InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_CLASS_TEXT));
+        g.addView(input("رمز PIN", "pin", InputType.TYPE_CLASS_NUMBER));
+        g.addView(button("اختبار الاتصال", v -> connect(Collections.emptyList())));
+        g = section(box, "العرض");
+        g.addView(option("الوضع الداكن", "dark", false));
+        g.addView(option("إظهار الملفات المخفية", "hidden", true));
+        g.addView(option("إظهار تطبيقات النظام", "system", false));
+        g.addView(option("إظهار غير المتوافقة", "bad", false));
+        g.addView(option("ترتيب التطبيقات حسب الحجم", "bySize", false));
+        g = section(box, "الإرسال");
+        g.addView(option("تأكيد قبل الإرسال", "confirm", true));
+        g.addView(option("إبقاء الشاشة مضاءة", "awake", true));
+    }
+
+    private LinearLayout section(LinearLayout box, String name) {
+        TextView t = text(name, 13, accentText());
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        box.addView(t);
+        LinearLayout g = column();
+        g.setBackground(round(surface(), 18));
+        g.setPadding(dp(10), dp(8), dp(10), dp(8));
+        box.addView(g);
+        return g;
+    }
+
+    int surface() { return dark ? 0xFF1C2128 : Color.WHITE; }
+    private int accentText() { return dark ? 0xFF5EEAD4 : ACCENT; }
+    GradientDrawable round(int color, int radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radius));
+        return g;
+    }
+    void style(EditText e) {
+        e.setBackground(round(surface(), 24));
+        e.setPadding(dp(18), dp(12), dp(18), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(dp(10), dp(8), dp(10), dp(2));
+        e.setLayoutParams(lp);
     }
 
     private void listPage(List<Item> source) {
@@ -143,6 +184,7 @@ public class MainActivity extends Activity {
         EditText search = new EditText(this);
         search.setHint("🔍 بحث");
         search.setSingleLine();
+        style(search);
         TextView count = text("", 13, Color.GRAY);
         Runnable filter = () -> {
             String q = search.getText().toString().toLowerCase(Locale.ROOT);
@@ -290,11 +332,21 @@ public class MainActivity extends Activity {
     Button button(String s, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(s); b.setAllCaps(false); b.setOnClickListener(l);
+        b.setTextColor(accentText());
+        b.setStateListAnimator(null);
+        b.setMinHeight(dp(44)); b.setMinimumHeight(dp(44));
+        b.setMinWidth(0); b.setMinimumWidth(0);
+        b.setPadding(dp(18), dp(8), dp(18), dp(8));
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x330F766E),
+                new android.graphics.drawable.InsetDrawable(round(dark ? 0xFF23303A : 0xFFDDEFEC, 22), dp(3)), round(Color.WHITE, 22)));
         return b;
     }
     private EditText input(String hint, String key, int type) {
         EditText e = new EditText(this);
         e.setHint(hint); e.setInputType(type); e.setText(prefs.getString(key, ""));
+        style(e);
+        e.setBackground(round(dark ? 0xFF111418 : 0xFFF1F4F5, 14));
         e.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int c, int d) {}
             public void onTextChanged(CharSequence s, int a, int c, int d) {}
@@ -324,10 +376,8 @@ public class MainActivity extends Activity {
         info.addView(text(i.name, 16, ink()));
         info.addView(text(i.detail + (i.badge.isEmpty() ? "" : "\n" + i.badge), 12, Color.GRAY));
         row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(dark ? 0xFF1C2128 : Color.WHITE);
-        shape.setCornerRadius(dp(14));
-        row.setBackground(shape);
+        row.setBackground(round(surface(), 18));
+        row.setElevation(dp(2));
         LinearLayout outer = column();
         outer.setPadding(dp(10), dp(5), dp(10), dp(5));
         outer.addView(row);
