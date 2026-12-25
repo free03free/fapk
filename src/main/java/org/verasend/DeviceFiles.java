@@ -16,6 +16,7 @@ class DeviceFiles {
     private String root = "sdcard", path = "";
     private boolean readonly;
     private int generation;
+    private JSONObject clip; // source root/path/names plus the copy flag
 
     DeviceFiles(MainActivity activity, Remote r) { a = activity; remote = r; }
 
@@ -43,6 +44,14 @@ class DeviceFiles {
         more.addView(a.button("➕ مجلد", v -> ask("اسم المجلد", "", n -> post("mkdir", body("name", n)))),
                 new LinearLayout.LayoutParams(0, -2, 1));
         more.addView(a.button("🔄 تحديث", v -> remote.show()), new LinearLayout.LayoutParams(0, -2, 1));
+        if (clip != null) more.addView(a.button(clip.optBoolean("copy") ? "📥 لصق النسخة" : "📥 نقل إلى هنا", v -> {
+            try { clip.put("toRoot", root).put("toPath", path); }
+            catch (JSONException e) { return; }
+            JSONObject data = clip;
+            clip = null;
+            a.toast("جارٍ التنفيذ…");
+            post("move", data);
+        }), new LinearLayout.LayoutParams(0, -2, 1));
         into.addView(more);
         TextView status = a.text("جارٍ قراءة ملفات الجهاز…", 13, Color.GRAY);
         into.addView(status);
@@ -96,7 +105,11 @@ class DeviceFiles {
         List<String> labels = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
         if (!o.optBoolean("dir")) { labels.add("⬇️ تنزيل إلى الهاتف"); actions.add(() -> download(name)); }
+        labels.add("📋 نسخ");
+        actions.add(() -> hold(name, true));
         if (!readonly && !o.optBoolean("locked")) {
+            labels.add("✂️ نقل");
+            actions.add(() -> hold(name, false));
             labels.add("✏️ إعادة تسمية");
             actions.add(() -> ask("اسم جديد", name, n -> post("rename", body("name", name, "to", n))));
             labels.add("🗑️ حذف");
@@ -105,9 +118,14 @@ class DeviceFiles {
                     .setPositiveButton("حذف", (d, w) -> post("delete", body("names", new JSONArray().put(name))))
                     .setNegativeButton("إلغاء", null).show());
         }
-        if (labels.isEmpty()) { a.toast("هذا العنصر محمي"); return; }
         new AlertDialog.Builder(a).setTitle(name)
                 .setItems(labels.toArray(new String[0]), (d, i) -> actions.get(i).run()).show();
+    }
+
+    private void hold(String name, boolean copy) {
+        clip = body("names", new JSONArray().put(name), "copy", copy);
+        a.toast("افتح المجلد المطلوب ثم اضغط اللصق");
+        remote.show();
     }
 
     private JSONObject body(Object... pairs) {

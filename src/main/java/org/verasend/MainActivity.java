@@ -90,6 +90,48 @@ public class MainActivity extends Activity {
         root.addView(nav);
         setContentView(root);
         show(tab);
+        if (b == null) receive(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); receive(intent); }
+
+    /** Files arriving from another app's share menu. */
+    private void receive(Intent intent) {
+        List<Uri> uris = new ArrayList<>();
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            Uri one = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (one != null) uris.add(one);
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
+            ArrayList<Uri> many = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (many != null) uris.addAll(many);
+        }
+        if (uris.isEmpty()) return;
+        toast("جارٍ تجهيز الملفات…");
+        new Thread(() -> {
+            File folder = new File(getCacheDir(), "shared-" + System.nanoTime());
+            folder.mkdirs();
+            List<File> files = new ArrayList<>();
+            for (Uri uri : uris) {
+                if (!"content".equals(uri.getScheme())) continue;
+                String name = "file-" + (files.size() + 1);
+                try (android.database.Cursor c = getContentResolver().query(uri,
+                        new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                    if (c != null && c.moveToFirst() && c.getString(0) != null) name = new File(c.getString(0)).getName();
+                }
+                File target = new File(folder, name);
+                if (target.exists()) target = new File(folder, files.size() + "_" + name);
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                     java.io.OutputStream out = new java.io.FileOutputStream(target)) {
+                    byte[] buf = new byte[65536];
+                    for (int n; (n = in.read(buf)) > 0;) out.write(buf, 0, n);
+                    files.add(target);
+                } catch (Exception e) { target.delete(); }
+            }
+            runOnUiThread(() -> {
+                if (files.isEmpty()) toast("تعذرت قراءة الملفات المشاركة");
+                else sendFiles(files);
+            });
+        }).start();
     }
 
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putInt("tab", tab); }

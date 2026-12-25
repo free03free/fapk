@@ -109,8 +109,48 @@ class Remote {
                             + "\nVeraDroid: " + h.optString("vdversion", "—") + "\nAndroid: " + j.optString("android", "—")
                             + "\nحالة Android: " + ("1".equals(h.optString("frozen")) ? "مجمّد" : "يعمل")
                             + "\nSSH: " + (j.optBoolean("sshRunning") ? "يعمل" : "متوقف"))
-                    .setPositiveButton("إغلاق", null).show();
+                    .setPositiveButton("إغلاق", null)
+                    .setNeutralButton("⚙️ العمليات", (d, w) -> processes())
+                    .setNegativeButton("📄 السجل", (d, w) -> logs()).show();
         });
+    }
+
+    private void processes() {
+        request(k -> k.get("/api/procs"), j -> {
+            JSONArray found = j.optJSONArray("procs");
+            if (found == null) { a.toast(j.optString("msg", "تعذرت القراءة")); return; }
+            List<JSONObject> list = new ArrayList<>();
+            for (int i = 0; i < found.length(); i++) list.add(found.optJSONObject(i));
+            list.sort((x, y) -> Long.compare(y.optLong("pss", y.optLong("rss")), x.optLong("pss", x.optLong("rss"))));
+            String[] lines = new String[list.size()];
+            for (int i = 0; i < lines.length; i++) {
+                JSONObject p = list.get(i);
+                lines[i] = p.optString("name") + "\n" + p.optLong("pss", p.optLong("rss")) / 1024 + " MB  •  CPU " + p.optString("cpu", "0") + "%";
+            }
+            new AlertDialog.Builder(a).setTitle("العمليات (اضغط تطبيقاً لإيقافه)").setItems(lines, (d, i) -> {
+                JSONObject p = list.get(i);
+                String pkg = p.optString("pkg");
+                if (!p.optBoolean("app") || pkg.isEmpty() || pkg.startsWith("com.veradroid")) { a.toast("عملية نظام لا يمكن إيقافها"); return; }
+                new AlertDialog.Builder(a).setTitle("إيقاف " + p.optString("name"))
+                        .setMessage("سيضيع المحتوى غير المحفوظ.")
+                        .setPositiveButton("إيقاف", (x, w) -> send("/api/app/stop", pkg))
+                        .setNegativeButton("إلغاء", null).show();
+            }).setNegativeButton("إغلاق", null).show();
+        });
+    }
+
+    private void logs() {
+        String[] names = {"تشغيل VeraDroid", "التحديث التلقائي", "SSH", "فحص القرص"};
+        String[] codes = {"main", "update", "ssh", "fsck"};
+        new AlertDialog.Builder(a).setTitle("السجل").setItems(names, (d, i) ->
+                request(k -> k.get("/api/log?which=" + codes[i] + "&n=200"), j -> {
+                    TextView text = a.text(j.optBoolean("ok") ? j.optString("text") : j.optString("msg", "فشل"), 11, a.ink());
+                    text.setTextIsSelectable(true);
+                    text.setTextDirection(View.TEXT_DIRECTION_LTR);
+                    ScrollView scroll = new ScrollView(a);
+                    scroll.addView(text);
+                    new AlertDialog.Builder(a).setTitle(names[i]).setView(scroll).setPositiveButton("إغلاق", null).show();
+                })).show();
     }
 
     private void load() {
