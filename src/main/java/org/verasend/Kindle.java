@@ -38,13 +38,25 @@ class Kindle {
 
     JSONObject get(String path) throws Exception { return read(open(path)); }
 
+    /** Like the admin page: same-origin headers, and one retry when the token is stale. */
     JSONObject post(String path, JSONObject body) throws Exception {
+        JSONObject j = send(path, body);
+        if (j.optInt("_s") == 403 && j.optBoolean("csrf")) {
+            fetchToken();
+            j = send(path, body);
+        }
+        return j;
+    }
+
+    private JSONObject send(String path, JSONObject body) throws Exception {
         HttpURLConnection c = open(path);
+        c.setRequestProperty("Origin", base);
         c.setRequestProperty("X-VD-Token", token);
         c.setRequestProperty("Content-Type", "application/json");
         c.setDoOutput(true);
         try (OutputStream o = c.getOutputStream()) { o.write(body.toString().getBytes("UTF-8")); }
-        return read(c);
+        JSONObject j = read(c);
+        return j.put("_s", c.getResponseCode());
     }
 
     byte[] bytes(String path) throws Exception {

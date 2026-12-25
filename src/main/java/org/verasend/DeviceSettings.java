@@ -15,11 +15,28 @@ class DeviceSettings {
     private LinearLayout box;
     private TextView status;
     boolean open;
+    private String page; // null = list of sections
+    private JSONObject last;
+
+    /** Returns to the list of sections; false if already there. */
+    boolean back() {
+        if (page == null || last == null) return false;
+        page = null;
+        redraw();
+        return true;
+    }
+
+    private void redraw() {
+        while (box.getChildCount() > 2) box.removeViewAt(2);
+        build(last);
+    }
 
     DeviceSettings(MainActivity activity, Remote r) { a = activity; remote = r; }
 
     void show() {
         open = true;
+        page = null;
+        last = null;
         a.content.removeAllViews();
         ScrollView scroll = new ScrollView(a);
         box = new LinearLayout(a);
@@ -30,7 +47,10 @@ class DeviceSettings {
         load();
     }
 
+    private String pendingKey, pendingValue;
+
     private void load() {
+        last = null;
         box.removeAllViews();
         box.addView(a.button("🔄 تحديث القيم", v -> load()));
         status = a.text("جارٍ قراءة إعدادات الجهاز…", 13, Color.GRAY);
@@ -41,6 +61,13 @@ class DeviceSettings {
             if (current != status) return;
             if (j.optJSONObject("settings") == null) { status.setText("❌ " + j.optString("msg", "رد غير متوقع")); return; }
             status.setText("");
+            if (pendingKey != null) {
+                boolean done = pendingValue.equals(j.optJSONObject("settings").optString(pendingKey));
+                status.setText(done ? "✅ أكد الجهاز التغيير" : "⚠️ لم يطبق الجهاز التغيير بعد، اضغط تحديث القيم");
+                a.toast(status.getText().toString());
+                pendingKey = null;
+            }
+            last = j;
             build(j);
         });
     }
@@ -94,6 +121,44 @@ class DeviceSettings {
                 () -> post("/api/sys/restart", new JSONObject()))));
         power.addView(a.button("↩️ العودة إلى Kindle", v -> confirm("سيتوقف Android وتنقطع الصفحة حتى تفتح VeraDroid.",
                 () -> post("/api/sys/exit", new JSONObject()))));
+        arrange();
+    }
+
+    /** Shows either the list of sections or the chosen section alone. */
+    private void arrange() {
+        List<android.view.View> views = new ArrayList<>();
+        while (box.getChildCount() > 2) { views.add(box.getChildAt(2)); box.removeViewAt(2); }
+        if (page != null) box.addView(a.button("→ كل الأقسام", v -> back()));
+        for (int i = 0; i + 1 < views.size(); i += 2) {
+            String name = ((TextView) views.get(i)).getText().toString();
+            LinearLayout card = (LinearLayout) views.get(i + 1);
+            if (card.getChildCount() == 0) continue;
+            if (page == null) {
+                LinearLayout item = new LinearLayout(a);
+                item.setOrientation(LinearLayout.VERTICAL);
+                item.setBackground(a.round(a.surface(), 16));
+                item.addView(tile(name, card.getChildCount() + " عناصر  ‹", () -> { page = name; redraw(); }));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                lp.setMargins(0, a.dp(5), 0, a.dp(5));
+                box.addView(item, lp);
+            } else if (page.equals(name)) {
+                box.addView(views.get(i));
+                box.addView(card);
+            }
+        }
+    }
+
+    private android.view.View tile(String title, String sub, Runnable action) {
+        LinearLayout t = new LinearLayout(a);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8));
+        TextView head = a.text(title, 16, a.ink()), foot = a.text(sub, 12, Color.GRAY);
+        head.setPadding(0, 0, 0, a.dp(2));
+        foot.setPadding(0, 0, 0, 0);
+        t.addView(head);
+        t.addView(foot);
+        t.setOnClickListener(v -> action.run());
+        return t;
     }
 
     private void option(LinearLayout card, JSONArray d, String value) throws JSONException {
@@ -107,12 +172,11 @@ class DeviceSettings {
             if (codes[i].equals(value)) chosen = i;
         }
         int current = chosen;
-        card.addView(a.button(title + (current < 0 ? "" : ":  " + labels[current]), v ->
+        card.addView(tile(title, (current < 0 ? "غير محدد" : labels[current]) + (note.isEmpty() ? "" : "\n" + note), () ->
                 new AlertDialog.Builder(a).setTitle(title).setSingleChoiceItems(labels, current, (dialog, i) -> {
                     dialog.dismiss();
                     post("/api/sys/display", json("key", key, "value", codes[i]));
                 }).setNegativeButton("إلغاء", null).show()));
-        if (!note.isEmpty()) card.addView(a.text(note, 11, Color.GRAY));
     }
 
     private void slider(LinearLayout card, String title, String what, int value, int max) {
@@ -150,8 +214,18 @@ class DeviceSettings {
     private void post(String path, JSONObject body) {
         remote.count = status;
         remote.request(k -> k.post(path, body), j -> {
-            a.toast(j.optBoolean("ok", true) ? "أُرسل الأمر إلى الجهاز" : j.optString("msg", "رفض الجهاز الأمر"));
-            if (path.equals("/api/sys/display")) box.postDelayed(() -> { if (open) load(); }, 1500);
+            if (j.optInt("_s") >= 400 || !j.optBoolean("ok", true)) {
+                String why = "❌ رفض الجهاز الأمر (" + j.optInt("_s") + "): " + j.optString("msg", "بلا تفاصيل");
+                status.setText(why);
+                a.toast(why);
+                return;
+            }
+            a.toast("أُرسل الأمر إلى الجهاز");
+            if (path.equals("/api/sys/display")) {
+                pendingKey = body.optString("key");
+                pendingValue = body.optString("value");
+                box.postDelayed(() -> { if (open) load(); }, 2500);
+            }
         });
     }
 

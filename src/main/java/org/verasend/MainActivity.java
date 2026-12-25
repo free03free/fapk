@@ -84,6 +84,9 @@ public class MainActivity extends Activity {
             tabs.add(t);
             nav.addView(t, new LinearLayout.LayoutParams(0, dp(64), 1));
         }
+        View settingsTab = tabs.get(2); // settings goes last
+        nav.removeView(settingsTab);
+        nav.addView(settingsTab);
         root.addView(nav);
         setContentView(root);
         show(tab);
@@ -94,7 +97,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); if (tab == 1) show(1); }
 
     @Override public void onBackPressed() {
-        if (tab == 2 && device.open) show(2);
+        if (tab == 2 && device.open) { if (!device.back()) show(2); }
         else if (tab != 1 || !browser.back()) super.onBackPressed();
     }
 
@@ -307,6 +310,7 @@ public class MainActivity extends Activity {
         panel.setVisibility(View.VISIBLE);
         bar.setProgress(0);
         cancel.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
+        bar.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
         status.setText("جارٍ الاتصال…");
         if (prefs.getBoolean("awake", true)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         new Thread(() -> {
@@ -328,6 +332,9 @@ public class MainActivity extends Activity {
                 sending = null;
                 status.setText(done);
                 cancel.setVisibility(View.GONE);
+                if (done.startsWith("✅")) panel.postDelayed(() -> {
+                    if (sending == null && status.getText().toString().equals(done)) panel.setVisibility(View.GONE);
+                }, 3000);
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             });
         }).start();
