@@ -14,7 +14,8 @@ import java.util.concurrent.*;
 class Remote {
     private final MainActivity a;
     private DeviceFiles files;
-    private int view; // 0 apps, 1 files
+    private Memory memory;
+    private int view; // 0 apps, 1 files, 3 memory
     private final List<JSONObject> all = new ArrayList<>(), rows = new ArrayList<>();
     private final Map<String, Bitmap> icons = new ConcurrentHashMap<>();
     private final Set<String> asked = new HashSet<>();
@@ -58,6 +59,7 @@ class Remote {
     void show() {
         a.content.removeAllViews();
         if (files == null) files = new DeviceFiles(a, this);
+        if (memory == null) memory = new Memory(a, this);
         LinearLayout sections = new LinearLayout(a);
         String[] labels = {"📦 التطبيقات", "🗂 الملفات", "ℹ️ نظرة عامة"};
         for (int i = 0; i < 3; i++) {
@@ -67,7 +69,11 @@ class Remote {
             sections.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
         }
         a.content.addView(sections);
+        Button ram = a.button("🧠 استهلاك الرام والمعالج", v -> { view = 3; show(); });
+        ram.setAlpha(view == 3 ? 1f : 0.55f);
+        a.content.addView(ram);
         if (view == 1) { files.show(a.content); return; }
+        if (view == 3) { memory.show(a.content); return; }
         LinearLayout tools = new LinearLayout(a);
         tools.addView(a.button("🔄 تحديث", v -> load()), new LinearLayout.LayoutParams(0, -2, 1));
         tools.addView(a.button(system ? "إخفاء تطبيقات النظام" : "إظهار تطبيقات النظام", v -> { system = !system; show(); }),
@@ -175,6 +181,28 @@ class Remote {
         rows.sort((x, y) -> x.optString("label").compareToIgnoreCase(y.optString("label")));
         count.setText(rows.size() + " تطبيق على الجهاز");
         adapter.notifyDataSetChanged();
+    }
+
+    /** Puts the app's icon into the view, fetching it from the device once. */
+    void icon(String pkg, ImageView target) {
+        target.setTag(pkg);
+        Bitmap ready = icons.get(pkg);
+        if (ready != null) { target.setImageBitmap(ready); return; }
+        Kindle k = session;
+        if (k == null) return;
+        images.execute(() -> {
+            try {
+                Bitmap bitmap = icons.get(pkg);
+                if (bitmap == null) {
+                    byte[] b = k.bytes("/api/icon?pkg=" + URLEncoder.encode(pkg, "UTF-8"));
+                    bitmap = BitmapFactory.decodeByteArray(b, 0, b.length);
+                }
+                if (bitmap == null) return;
+                icons.put(pkg, bitmap);
+                Bitmap result = bitmap;
+                a.runOnUiThread(() -> { if (pkg.equals(target.getTag())) target.setImageBitmap(result); });
+            } catch (Exception ignored) {}
+        });
     }
 
     private View row(JSONObject o) {

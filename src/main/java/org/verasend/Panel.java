@@ -60,7 +60,19 @@ class Panel {
         web = new WebView(a);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
+        web.setHorizontalScrollBarEnabled(false);
         web.setWebViewClient(new WebViewClient() {
+            // phone screens: let long badges and values wrap instead of widening the page
+            @Override public void onPageFinished(WebView v, String url) {
+                v.evaluateJavascript("(function(){var s=document.createElement('style');s.textContent='"
+                        + "html,body{max-width:100%;overflow-x:hidden}"
+                        + ".chip,.badge{white-space:normal!important;max-width:100%;overflow-wrap:anywhere}"
+                        + ".card,.kv,.kv>*{min-width:0;max-width:100%}"
+                        + ".kv>*{overflow-wrap:anywhere}"
+                        + ".kv{grid-template-columns:auto minmax(0,1fr)!important}"
+                        + "';document.head.appendChild(s)})()", null);
+            }
+
             // the signed-in view never leaves the device's own page
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 String host = a.prefs.getString("address", "").trim().replaceFirst("^https?://", "").replaceAll("/.*$", "");
