@@ -14,8 +14,7 @@ import java.util.concurrent.*;
 class Remote {
     private final MainActivity a;
     private DeviceFiles files;
-    private int view; // 0 apps, 1 files, 3 full panel
-    Panel panel;
+    private int view; // 0 apps, 1 files
     private final List<JSONObject> all = new ArrayList<>(), rows = new ArrayList<>();
     private final Map<String, Bitmap> icons = new ConcurrentHashMap<>();
     private final Set<String> asked = new HashSet<>();
@@ -29,7 +28,7 @@ class Remote {
 
     Remote(MainActivity activity) { a = activity; }
 
-    boolean back() { return view == 1 ? files.back() : view == 3 && panel.back(); }
+    boolean back() { return view == 1 && files.back(); }
 
     interface Call { JSONObject run(Kindle k) throws Exception; }
     interface Done { void got(JSONObject j); }
@@ -59,7 +58,6 @@ class Remote {
     void show() {
         a.content.removeAllViews();
         if (files == null) files = new DeviceFiles(a, this);
-        if (panel == null) panel = new Panel(a);
         LinearLayout sections = new LinearLayout(a);
         String[] labels = {"📦 التطبيقات", "🗂 الملفات", "ℹ️ نظرة عامة"};
         for (int i = 0; i < 3; i++) {
@@ -69,9 +67,7 @@ class Remote {
             sections.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
         }
         a.content.addView(sections);
-        a.content.addView(a.button("🖥 لوحة التحكم الكاملة (كل صفحة الإدارة)", v -> { view = view == 3 ? 0 : 3; show(); }));
         if (view == 1) { files.show(a.content); return; }
-        if (view == 3) { panel.show(a.content); return; }
         LinearLayout tools = new LinearLayout(a);
         tools.addView(a.button("🔄 تحديث", v -> load()), new LinearLayout.LayoutParams(0, -2, 1));
         tools.addView(a.button(system ? "إخفاء تطبيقات النظام" : "إظهار تطبيقات النظام", v -> { system = !system; show(); }),

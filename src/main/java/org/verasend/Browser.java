@@ -373,6 +373,7 @@ class Browser {
                 clipboard.clear();
                 run(() -> { for (File f : files) paste(f, target, move); });
             });
+            if (!clipboard.isEmpty()) add("✖️ إلغاء اللصق", () -> { clipboard.clear(); actions(); });
         }
     }
 

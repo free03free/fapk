@@ -28,12 +28,13 @@ public class MainActivity extends Activity {
     private int generation;
     private Browser browser;
     private Remote remote;
+    private Panel control;
     private DeviceSettings device;
     LinearLayout content;
     private LinearLayout panel;
     private TextView status;
     private ProgressBar bar;
-    private Button cancel;
+    private Button cancel, close;
     private Kindle sending;
     private List<Item> installed;
     private final List<Button> tabs = new ArrayList<>();
@@ -45,6 +46,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         browser = new Browser(this);
         remote = new Remote(this);
+        control = new Panel(this);
         device = new DeviceSettings(this, remote);
         if (b != null) tab = b.getInt("tab");
         getWindow().setStatusBarColor(ACCENT);
@@ -64,16 +66,17 @@ public class MainActivity extends Activity {
         status = text("", 14, ink());
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         cancel = button("إلغاء الإرسال", v -> { if (sending != null) sending.cancel(); });
-        panel.addView(status); panel.addView(bar); panel.addView(cancel);
+        close = button("✖ إغلاق الرسالة", v -> panel.setVisibility(View.GONE));
+        panel.addView(status); panel.addView(bar); panel.addView(cancel); panel.addView(close);
         panel.setPadding(dp(16), dp(8), dp(16), dp(8));
         panel.setVisibility(View.GONE);
         root.addView(panel);
         LinearLayout nav = new LinearLayout(this);
-        String[] names = {"التطبيقات", "الملفات", "الإعدادات", "الجهاز"};
-        int[] icons = {R.drawable.nav_apps, R.drawable.nav_files, R.drawable.nav_settings, R.drawable.nav_device};
+        String[] names = {"التطبيقات", "الملفات", "الإعدادات", "الجهاز", "التحكم"};
+        int[] icons = {R.drawable.nav_apps, R.drawable.nav_files, R.drawable.nav_settings, R.drawable.nav_device, R.drawable.nav_panel};
         nav.setBackgroundColor(ACCENT);
         nav.setElevation(dp(12));
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
             int n = i;
             Button t = button(names[i], v -> show(n));
             t.setBackgroundColor(Color.TRANSPARENT);
@@ -84,9 +87,11 @@ public class MainActivity extends Activity {
             tabs.add(t);
             nav.addView(t, new LinearLayout.LayoutParams(0, dp(64), 1));
         }
-        View settingsTab = tabs.get(2); // settings goes last
-        nav.removeView(settingsTab);
-        nav.addView(settingsTab);
+        nav.removeAllViews();
+        String off = prefs.getString("offTabs", "");
+        for (int index : order())
+            if (index == 2 || off.indexOf('0' + index) < 0) nav.addView(tabs.get(index));
+        if (off.indexOf('0' + tab) >= 0 && tab != 2) tab = 2;
         root.addView(nav);
         setContentView(root);
         show(tab);
@@ -95,7 +100,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == Panel.PICK && remote.panel != null) remote.panel.picked(result, data);
+        if (request == Panel.PICK) control.picked(result, data);
     }
 
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); receive(intent); }
@@ -146,11 +151,13 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (tab == 2 && device.open) { if (!device.back()) show(2); }
         else if (tab == 3 && remote.back()) return;
+        else if (tab == 4 && control.back()) return;
         else if (tab != 1 || !browser.back()) super.onBackPressed();
     }
 
     private void show(int n) {
         tab = n;
+        if (sending == null) panel.setVisibility(View.GONE); // old results do not follow to other tabs
         device.open = false;
         generation++;
         content.removeAllViews();
@@ -159,7 +166,7 @@ public class MainActivity extends Activity {
             tabs.get(i).setTextColor(color);
             tabs.get(i).setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(color));
         }
-        if (n == 0) appsPage(); else if (n == 1) browser.show(); else if (n == 3) remote.show(); else settingsPage();
+        if (n == 0) appsPage(); else if (n == 1) browser.show(); else if (n == 3) remote.show(); else if (n == 4) control.show(content); else settingsPage();
     }
 
     // ---------- pages ----------
@@ -195,6 +202,8 @@ public class MainActivity extends Activity {
         g.addView(button("🔎 البحث عن الجهاز تلقائياً", v -> findDevice()));
         g.addView(button("اختبار الاتصال", v -> connect(Collections.emptyList())));
         g = section(box, "العرض");
+        g.addView(button("↔️ ترتيب الأقسام", v -> arrangeTabs()));
+        g.addView(button("👁 إخفاء وإظهار الأقسام", v -> chooseTabs()));
         g.addView(option("الوضع الداكن", "dark", false));
         g.addView(option("إظهار الملفات المخفية", "hidden", true));
         g.addView(option("إظهار تطبيقات النظام", "system", false));
@@ -202,6 +211,63 @@ public class MainActivity extends Activity {
         g = section(box, "الإرسال");
         g.addView(option("تأكيد قبل الإرسال", "confirm", true));
         g.addView(option("إبقاء الشاشة مضاءة", "awake", true));
+    }
+
+    private static final String[] TAB_NAMES = {"التطبيقات", "الملفات", "الإعدادات", "الجهاز", "التحكم"};
+
+    /** Saved order of the bottom bar; the default if missing or damaged. */
+    private List<Integer> order() {
+        List<Integer> out = new ArrayList<>();
+        for (char c : prefs.getString("order", "01342").toCharArray()) {
+            int i = c - '0';
+            if (i >= 0 && i < 5 && !out.contains(i)) out.add(i);
+        }
+        return out.size() == 5 ? out : new ArrayList<>(Arrays.asList(0, 1, 3, 4, 2));
+    }
+
+    private void saveOrder(List<Integer> order) {
+        StringBuilder text = new StringBuilder();
+        for (int i : order) text.append(i);
+        prefs.edit().putString("order", text.toString()).apply();
+        if (sending == null) recreate();
+        else toast("يظهر الترتيب الجديد بعد إعادة فتح التطبيق");
+    }
+
+    /** Settings can't be hidden, or there would be no way back. */
+    private void chooseTabs() {
+        int[] ids = {0, 1, 3, 4};
+        String off = prefs.getString("offTabs", "");
+        String[] names = new String[ids.length];
+        boolean[] shown = new boolean[ids.length];
+        for (int i = 0; i < ids.length; i++) {
+            names[i] = TAB_NAMES[ids[i]];
+            shown[i] = off.indexOf('0' + ids[i]) < 0;
+        }
+        new AlertDialog.Builder(this).setTitle("الأقسام الظاهرة")
+                .setMultiChoiceItems(names, shown, (d, i, on) -> shown[i] = on)
+                .setPositiveButton("حفظ", (d, w) -> {
+                    StringBuilder hidden = new StringBuilder();
+                    for (int i = 0; i < ids.length; i++) if (!shown[i]) hidden.append(ids[i]);
+                    prefs.edit().putString("offTabs", hidden.toString()).apply();
+                    if (sending == null) recreate();
+                    else toast("يظهر التغيير بعد إعادة فتح التطبيق");
+                }).setNegativeButton("إلغاء", null).show();
+    }
+
+    private void arrangeTabs() {
+        List<Integer> current = order();
+        String[] names = new String[current.size()];
+        for (int i = 0; i < names.length; i++) names[i] = (i + 1) + ". " + TAB_NAMES[current.get(i)];
+        new AlertDialog.Builder(this).setTitle("اضغط قسماً لتغيير مكانه").setItems(names, (d, from) -> {
+            String[] places = {"1 (الأول)", "2", "3", "4", "5 (الأخير)"};
+            new AlertDialog.Builder(this).setTitle("المكان الجديد لـ " + TAB_NAMES[current.get(from)])
+                    .setItems(places, (x, to) -> {
+                        int moved = current.remove((int) from);
+                        current.add(to, moved);
+                        saveOrder(current);
+                    }).show();
+        }).setNeutralButton("الترتيب الأصلي", (d, w) -> saveOrder(Arrays.asList(0, 1, 3, 4, 2)))
+                .setNegativeButton("إغلاق", null).show();
     }
 
     private boolean finding;
@@ -333,7 +399,7 @@ public class MainActivity extends Activity {
         i.ok = problem == null;
         i.badge = !i.ok ? "❌ " + problem : a.metaData != null && a.metaData.containsKey("com.google.android.gms.version")
                 ? "⚠️ يستخدم خدمات Google" : "✅ مرشح للعمل";
-        i.detail = "الإصدار " + p.versionName + "  •  " + android.text.format.Formatter.formatFileSize(this, i.size)
+        i.detail = "الإصدار \u2068" + p.versionName + "\u2069  •  " + android.text.format.Formatter.formatFileSize(this, i.size)
                 + "\nAPI " + a.minSdkVersion + "  •  " + p.packageName;
         return i;
     }
@@ -381,6 +447,7 @@ public class MainActivity extends Activity {
         if (address.isEmpty() || pin.isEmpty()) { toast("أدخل العنوان ورمز PIN أولاً"); show(2); return; }
         Kindle k = sending = new Kindle(address);
         panel.setVisibility(View.VISIBLE);
+        close.setVisibility(View.GONE);
         bar.setProgress(0);
         cancel.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
         bar.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
@@ -405,9 +472,12 @@ public class MainActivity extends Activity {
                 sending = null;
                 status.setText(done);
                 cancel.setVisibility(View.GONE);
-                if (done.startsWith("✅")) panel.postDelayed(() -> {
+                bar.setVisibility(View.GONE);
+                close.setVisibility(View.VISIBLE);
+                // results leave by themselves; failures stay longer so they can be read
+                panel.postDelayed(() -> {
                     if (sending == null && status.getText().toString().equals(done)) panel.setVisibility(View.GONE);
-                }, 3000);
+                }, done.startsWith("❌") ? 8000 : 3000);
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             });
         }).start();

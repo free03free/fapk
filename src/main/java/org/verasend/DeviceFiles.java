@@ -52,6 +52,7 @@ class DeviceFiles {
             a.toast("جارٍ التنفيذ…");
             post("move", data);
         }), new LinearLayout.LayoutParams(0, -2, 1));
+        if (clip != null) more.addView(a.button("✖️ إلغاء", v -> { clip = null; remote.show(); }));
         into.addView(more);
         TextView status = a.text("جارٍ قراءة ملفات الجهاز…", 13, Color.GRAY);
         into.addView(status);
